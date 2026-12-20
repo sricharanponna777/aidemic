@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { readExamBody } from '@/lib/ai/readExamBody';
 import { createClient } from '@/lib/supabase-server';
 import { getOrSetCache } from '@/lib/redis';
 import { OPENAI_DEFAULT_BASE_URL, buildAIHeaders, getAIConfig, getMissingHostedKeyError } from '@/lib/ai/config';
@@ -280,21 +281,7 @@ const extractQuestionsFromResponsesBody = (body: OpenAIResponseBody): GeneratedE
   return extractFromResponsesBody(body, coerceGeneratedQuestions, extractJson);
 };
 
-const truncateForLog = (value: string) =>
-  value.length > MAX_AI_RESPONSE_LOG_TEXT
-    ? `${value.slice(0, MAX_AI_RESPONSE_LOG_TEXT)}... [truncated ${value.length - MAX_AI_RESPONSE_LOG_TEXT} chars]`
-    : value;
-
-const logInvalidQuestionJson = (source: string, payload: unknown) => {
-  try {
-    const serialized = typeof payload === 'string' ? payload : JSON.stringify(payload, null, 2);
-    console.error(`[generate-questions] AI response was not valid question JSON (${source})`, truncateForLog(serialized || ''));
-  } catch (err) {
-    console.error(`[generate-questions] AI response was not valid question JSON (${source})`, payload, err);
-  }
-};
-
-const normalizePayload = (raw: GenerateQuestionsPayload) => {
+const normalizePayload = (raw: GenerateQuestionsPayload, assignedMarks = false) => {
   const topic = txt(raw.topic || '', 200);
   const subtopic = txt(raw.subtopic || '', 200);
   const learningObjective = txt(raw.learningObjective || '', 300);
@@ -309,6 +296,7 @@ const normalizePayload = (raw: GenerateQuestionsPayload) => {
     paper: txt(raw.paper || '', 30),
     subject,
     prompt: txt(raw.prompt || '', 2000),
+    assignedMarks,
     examBoard: normalizeBoard(raw.examBoard),
     examType: normalizeExamType(raw.examType),
     specification: txt(raw.specification || '', 280),
@@ -662,7 +650,9 @@ const buildPrompt = (
   difficultyNote: string = ''
 ) => {
   const englishLanguageInstructions = getEnglishLanguageInstructions(payload);
-  const resourceInstruction = useWebSearch
+  const resourceInstruction = payload.assignedMarks
+    ? 'Follow the exact marks assigned to each question in the numbered syllabus. Leave sourceTitle/sourceUrl empty.'
+    : useWebSearch
     ? 'Search for official exam-board resources (spec/sample papers/mark schemes) to pick realistic mark values. Set sourceTitle+sourceUrl per question (empty strings if unavailable).'
     : 'Use knowledge to pick realistic mark values. Leave sourceTitle/sourceUrl empty.';
   const formatInstruction = payload.allowMcq
@@ -862,7 +852,9 @@ const requestResponses = async (
   const body = (await response.json()) as OpenAIResponseBody;
   const parsed = extractQuestionsFromResponsesBody(body);
   if (!parsed) {
-    logInvalidQuestionJson('/responses', body);
+    console.warn('[generate-questions] Invalid question JSON from /responses', {
+      outputItems: body.output?.length, characters: body.output_text?.length,
+    });
     throw new Error('AI response was not valid question JSON.');
   }
   return { parsed, errorText: '' };
@@ -930,10 +922,10 @@ const requestChatFallback = async (
         : '';
   const parsed = extractJson(textContent);
   if (!parsed) {
-    logInvalidQuestionJson('/chat/completions', {
-      parsed: firstMessage?.parsed,
-      content: textContent,
-      rawMessage: firstMessage,
+    // Provider content includes the answer key. Only log diagnostic metadata.
+    console.warn('[generate-questions] Invalid question JSON from /chat/completions', {
+      finishReason: chatBody.choices?.[0]?.finish_reason,
+      characters: textContent.length,
     });
     throw new Error('AI chat/completions response was not valid question JSON.');
   }
@@ -1172,11 +1164,25 @@ export async function generateQuestionSet(
     userId: string;
     timer: StageTimer;
     onStage?: (stage: GenerationStage) => void;
+    /** Server-resolved syllabus entries, one per question. Never taken from the request. */
+    mockPlan?: { focus: string; marks: number }[];
+    previousQuestions?: string[];
   }
 ): Promise<GenerationSuccess | GenerationFailure> {
   const { supabase, userId, timer } = ctx;
   const onStage = ctx.onStage ?? (() => {});
-  const payload = normalizePayload(rawBody);
+  const payload = normalizePayload(rawBody, !!ctx.mockPlan);
+  if (ctx.mockPlan && !usesAqaEnglishLanguagePapers(payload)) {
+    payload.topic = 'Custom mock syllabus';
+    payload.prompt = 'Follow this numbered syllabus exactly in order. Only test the assigned focus for each question. ' +
+      'Use each assigned mark value exactly. Match the demand and mark scheme to it. Use MCQs only for one mark. ' +
+      'Each question must be self-contained. Do not refer to missing diagrams or shared sources.\n' +
+      ctx.mockPlan.map(({ focus, marks }, i) => `${i + 1}. ${focus} [${marks} marks]`).join('\n');
+    if (ctx.previousQuestions?.length) {
+      payload.prompt += '\nAvoid repeating any of these earlier questions: ' +
+        JSON.stringify(ctx.previousQuestions.map(q => q.slice(0, 240)));
+    }
+  }
 
   if (!payload.examBoard || !SUPPORTED_EXAM_BOARDS.includes(payload.examBoard)) {
     return { error: `Exam board must be one of: ${SUPPORTED_EXAM_BOARDS_LABEL}.`, status: 400 };
@@ -1193,7 +1199,7 @@ export async function generateQuestionSet(
     return { error: 'UK English Language practice currently supports AQA only.', status: 400 };
   }
   const englishLanguagePaper = getEnglishLanguagePaper(payload);
-  if (!englishLanguagePaper && payload.topic) {
+  if (!ctx.mockPlan && !englishLanguagePaper && payload.topic) {
     const allowedTopics = getMajorTopicsForQualification({
       subject: payload.subject,
       examBoard: payload.examBoard,
@@ -1228,7 +1234,7 @@ export async function generateQuestionSet(
   }
 
   // AI spec validation — skip for English Language (fixed paper formats have their own logic)
-  if (!englishLanguagePaper) {
+  if (!ctx.mockPlan && !englishLanguagePaper) {
     onStage('validating');
     const specCheck = await timer.step('specValidationMs', () =>
       cachedValidateTopicWithAI({
@@ -1247,7 +1253,7 @@ export async function generateQuestionSet(
   const figureUrls = dedupe([payload.figureUrl, ...extractFigureUrls(payload.prompt)].filter(Boolean)).slice(0, 8);
   const warnings: string[] = [];
 
-  const difficultyNote = await timer.step('difficultyNoteMs', () => getDifficultyNote(supabase, userId, payload));
+  const difficultyNote = ctx.mockPlan ? '' : await timer.step('difficultyNoteMs', () => getDifficultyNote(supabase, userId, payload));
 
   onStage('generating');
   const aiResult = await timer.step('aiGenerateMs', () => aiGenerate(payload, figureUrls, difficultyNote));
@@ -1265,7 +1271,8 @@ export async function generateQuestionSet(
   let totalRawQuestions = rawQuestions.length;
 
   let backfillFailed = false;
-  for (let round = 0; round < MAX_BACKFILL_ROUNDS && uniqueQuestions.length < payload.questionCount; round++) {
+  // Mocks retry against their exact slot marks and topics. Generic backfill can shift those assignments.
+  for (let round = 0; !ctx.mockPlan && round < MAX_BACKFILL_ROUNDS && uniqueQuestions.length < payload.questionCount; round++) {
     try {
       onStage('backfilling');
       const missingCount = payload.questionCount - uniqueQuestions.length;
@@ -1284,6 +1291,7 @@ export async function generateQuestionSet(
   }
 
   if (uniqueQuestions.length === 0) {
+    if (ctx.mockPlan) return { error: 'No usable questions in this batch.', status: 502 };
     // Without the raw items this failure is undiagnosable: the message says only that
     // everything was discarded, not which required field was missing.
     console.error(
@@ -1345,12 +1353,13 @@ export async function POST(request: Request) {
     const { data: authData, error: authError } = await timer.step('authMs', () => supabase.auth.getUser());
     if (authError || !authData.user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
+    const rawBody = await readExamBody(request);
+    if (!rawBody) return NextResponse.json({ error: 'Invalid question request.' }, { status: 400 });
     const { allowed } = await timer.step('rateLimitMs', () =>
       checkAiRateLimit(supabase, AI_DAILY_LIMITS.generateQuestions)
     );
     if (!allowed) return NextResponse.json({ error: 'Daily AI usage limit reached. Try again tomorrow.' }, { status: 429 });
 
-    const rawBody = (await request.json()) as GenerateQuestionsPayload;
     const result = await generateQuestionSet(rawBody, { supabase, userId: authData.user.id, timer });
 
     if (isGenerationFailure(result)) {

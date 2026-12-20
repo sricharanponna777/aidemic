@@ -134,6 +134,9 @@ export default function DailyReviewPage() {
   const sessionStartedAtRef = useRef<Date | null>(null);
   const deckCountsRef = useRef<Map<string, number>>(new Map());
   const microStatsRef = useRef({ attempted: 0, correct: 0 });
+  // Set synchronously while a grade is in flight. Without it a double-click or a
+  // second keypress during the fetch graded the same card again and counted it twice.
+  const gradingRef = useRef(false);
 
   useEffect(() => {
     const loadSummary = async () => {
@@ -482,8 +485,16 @@ export default function DailyReviewPage() {
 
   const handleGrade = async (quality: number) => {
     const item = queue[currentIndex];
-    if (!item) return;
+    if (!item || gradingRef.current) return;
+    gradingRef.current = true;
+    try {
+      await gradeItem(item, quality);
+    } finally {
+      gradingRef.current = false;
+    }
+  };
 
+  const gradeItem = async (item: QueueItem, quality: number) => {
     if (item.kind === 'flashcard') {
       const card = item.card;
       // Graded server-side so the review can also emit Learning Spine evidence,

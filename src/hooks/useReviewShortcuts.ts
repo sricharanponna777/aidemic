@@ -31,7 +31,8 @@ export function useReviewShortcuts({
     if (!enabled) return;
 
     const handler = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
+      // `repeat` is a held key auto-repeating: one press, one action.
+      if (event.repeat || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
       if (isTypingTarget(event.target)) return;
 
       if (event.key === ' ' || event.key === 'Enter') {

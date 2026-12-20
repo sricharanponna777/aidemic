@@ -88,6 +88,10 @@ export default function StudySessions() {
   const [cardsStudied, setCardsStudied] = useState(0);
   const [notice, setNotice] = useState<Notice | null>(null);
   const didApplyDeckParam = useRef(false);
+  // Set synchronously while a grade is in flight. Without it a double-click or a
+  // second keypress during the fetch graded the same card again, and on the last
+  // card saved the session twice.
+  const gradingRef = useRef(false);
   const { session } = useAuth();
   const userId = session?.user?.id;
 
@@ -356,8 +360,16 @@ export default function StudySessions() {
 
   const handleGrade = async (quality: number) => {
     const card = cardsToReview[currentCardIndex];
-    if (!card) return;
+    if (!card || gradingRef.current) return;
+    gradingRef.current = true;
+    try {
+      await gradeCard(card, quality);
+    } finally {
+      gradingRef.current = false;
+    }
+  };
 
+  const gradeCard = async (card: Flashcard, quality: number) => {
     // Graded server-side so the review can also emit Learning Spine evidence,
     // which needs the service role the browser client does not have. The route
     // returns the SM-2 update it applied so local state stays in step.

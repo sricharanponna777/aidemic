@@ -1,6 +1,10 @@
 import { NextResponse, after } from 'next/server';
+import { readExamBody } from '@/lib/ai/readExamBody';
 import { createClient } from '@/lib/supabase-server';
 import { createAdminClient, tryCreateAdminClient } from '@/lib/supabase-admin';
+import { getSavedSpecLabel } from '@/lib/ai/subjectConfig';
+import { loadMock, MockError, updateMock, type StoredMock, type Run } from '@/lib/mocks/server';
+import { uuid } from '@/lib/mocks/model';
 import { recordMarkingEvidence } from '@/lib/mastery/fromMarking';
 import { awardXp } from '@/lib/gamification/award';
 import { loadOwnedPaper } from '@/lib/papers/loadPaper';
@@ -78,6 +82,9 @@ type AIMarkingReport = {
 };
 
 interface MarkAnswersPayload {
+  mockId?: string;
+  mockPaperId?: string;
+  runId?: string;
   assignmentId?: string;
   /** Printed paper being marked from a photographed, transcribed attempt. */
   paperId?: string;
@@ -767,17 +774,15 @@ export async function POST(request: Request) {
     const { data: authData, error: authError } = await timer.step('authMs', () => supabase.auth.getUser());
     if (authError || !authData.user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-    const { allowed } = await timer.step('rateLimitMs', () => checkAiRateLimit(supabase, AI_DAILY_LIMITS.markAnswers));
-    if (!allowed) return NextResponse.json({ error: 'Daily AI usage limit reached. Try again tomorrow.' }, { status: 429 });
-
-    const rawBody = (await request.json()) as MarkAnswersPayload;
+    const rawBody = await readExamBody(request) as MarkAnswersPayload | null;
+    if (!rawBody) return NextResponse.json({ error: 'Invalid marking request.' }, { status: 400 });
     const assignmentId = typeof rawBody.assignmentId === 'string' ? txt(rawBody.assignmentId, 64) : '';
     // Spine weighting only: a timed mock is stronger evidence than casual
     // practice. Client-supplied and therefore forgeable, but at the same trust
     // level as exam_practice_attempts.attempt_mode, which the client already
     // writes directly. Deliberately not part of normalizePayload -- it is not
     // marking-prompt input, and assignment mode ignores it entirely.
-    const attemptMode = rawBody.attemptMode === 'mock' ? 'mock' : 'practice';
+    const attemptMode = rawBody.mockId || rawBody.attemptMode === 'mock' ? 'mock' : 'practice';
     const paperId = typeof rawBody.paperId === 'string' ? txt(rawBody.paperId, 64) : '';
 
     if (assignmentId && paperId) {
@@ -792,7 +797,28 @@ export async function POST(request: Request) {
     // re-derive them from free text. Only assignments carry them today.
     let spineCurriculum: { topicId?: string | null; subtopicId?: string | null; learningObjectiveId?: string | null } | null = null;
 
-    if (paperId) {
+    let timed: { mock: StoredMock; run: Run; minutes: number } | undefined;
+    if (rawBody.mockId !== undefined) {
+      if (!uuid(rawBody.mockId) || !uuid(rawBody.mockPaperId) || !uuid(rawBody.runId) || paperId || assignmentId) {
+        return NextResponse.json({ error: 'Invalid mock attempt.' }, { status: 400 });
+      }
+      adminClient = createAdminClient();
+      const mock = await loadMock(adminClient, authData.user.id, rawBody.mockId);
+      const run = mock.runs[rawBody.mockPaperId];
+      const paper = mock.papers.find(p => p.id === rawBody.mockPaperId);
+      if (!paper || !run || run.id !== rawBody.runId) throw new MockError('Attempt not found.', 404);
+      if (run.state === 'marked') return NextResponse.json({ success: true, report: run.report });
+      if (run.state !== 'locked') throw new MockError('Submit your answers first.', 409);
+      timed = { mock, run, minutes: paper.minutes };
+      const course = run.course;
+      payload = normalizePayload({
+        topic: mock.title + ' · ' + paper.name,
+        subject: course.subject, examBoard: course.exam_board, examType: course.exam_type,
+        specification: getSavedSpecLabel(course), sourceMaterial: run.source,
+        questions: run.questions, answers: run.answers,
+      });
+      if (payload.questions.length !== run.questions.length) throw new MockError('Invalid mock questions.', 422);
+    } else if (paperId) {
       // Paper mode: the same shape of trust as assignment mode. Questions and
       // curriculum details come from the stored paper, never from the client --
       // which also means the mark scheme the browser was never allowed to see
@@ -937,6 +963,8 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Write at least one answer before marking the attempt.' }, { status: 400 });
     }
 
+    const { allowed } = await timer.step('rateLimitMs', () => checkAiRateLimit(supabase, AI_DAILY_LIMITS.markAnswers));
+    if (!allowed) return NextResponse.json({ error: 'Daily AI usage limit reached. Try again tomorrow.' }, { status: 429 });
     const config = getAIConfig();
     const missingKeyError = getMissingHostedKeyError(config);
     if (missingKeyError) {
@@ -996,7 +1024,7 @@ export async function POST(request: Request) {
       }
     }
 
-    if (paperId && adminClient) {
+    if ((paperId || timed) && adminClient) {
       // Unlike a typed attempt -- which the browser inserts itself after
       // marking returns -- a paper attempt is persisted here, so the row cannot
       // disappear because a phone locked on the walk back from the printer.
@@ -1004,6 +1032,9 @@ export async function POST(request: Request) {
       const { data: attemptRow, error: saveError } = await adminClient
         .from('exam_practice_attempts')
         .insert({
+          ...(timed ? {
+            id: timed.run.attemptId, duration_minutes: timed.minutes, time_taken_seconds: timed.run.seconds,
+          } : {}),
           user_id: authData.user.id,
           subject: payload.subject,
           exam_board: payload.examBoard,
@@ -1015,15 +1046,26 @@ export async function POST(request: Request) {
           predicted_grade: report.predictedGrade,
           weakness_tags: weaknessTags,
           weakness_analysis: report.weaknessAnalysis,
-          questions_payload: payload.questions,
+          questions_payload: timed?.run.questions ?? payload.questions,
           answers_payload: payload.answers,
           marking_report: report,
           attempt_mode: attemptMode,
-          answer_medium: 'paper',
+          answer_medium: timed ? 'typed' : 'paper',
         })
         .select('id')
         .maybeSingle();
 
+      if (timed && saveError?.code === '23505') {
+        // A concurrent submit or a retry after the result write. Reuse the
+        // first report and do not issue duplicate mastery events or XP.
+        const prior = await adminClient.from('exam_practice_attempts').select('marking_report')
+          .eq('id', timed.run.attemptId).eq('user_id', authData.user.id).single();
+        if (prior.error) throw prior.error;
+        timed.run.state = 'marked';
+        timed.run.report = prior.data.marking_report;
+        await updateMock(adminClient, authData.user.id, timed.mock);
+        return NextResponse.json({ success: true, report: timed.run.report });
+      }
       if (saveError || !attemptRow) {
         console.error('[mark-answers] Failed to save paper attempt', saveError);
         return NextResponse.json(
@@ -1032,16 +1074,22 @@ export async function POST(request: Request) {
         );
       }
 
-      const { error: paperError } = await adminClient
-        .from('printed_papers')
-        .update({
-          status: 'marked',
-          attempt_id: attemptRow.id,
-          transcript_payload: paperTranscript,
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', paperId);
-      if (paperError) console.error('[mark-answers] Failed to close paper', paperError);
+      if (timed) {
+        timed.run.state = 'marked';
+        timed.run.report = report;
+        await updateMock(adminClient, authData.user.id, timed.mock);
+      } else {
+        const { error: paperError } = await adminClient
+          .from('printed_papers')
+          .update({
+            status: 'marked',
+            attempt_id: attemptRow.id,
+            transcript_payload: paperTranscript,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', paperId);
+        if (paperError) console.error('[mark-answers] Failed to close paper', paperError);
+      }
 
       paperAttemptId = attemptRow.id as string;
     }
@@ -1077,7 +1125,7 @@ export async function POST(request: Request) {
               : attemptMode === 'mock'
                 ? 'mock'
                 : 'exam_practice',
-          sourceId: paperId || assignmentId || null,
+          sourceId: timed?.run.attemptId || paperId || assignmentId || null,
           curriculum: spineCurriculum,
           questions: payload.questions,
           markedAnswers: report.markedAnswers,
@@ -1092,7 +1140,7 @@ export async function POST(request: Request) {
       source: paperId ? 'homework_scan' : assignmentId ? 'assignment' : attemptMode === 'mock' ? 'mock' : 'exam_practice',
       score: report.totalAvailableMarks > 0 ? report.totalMarksAwarded / report.totalAvailableMarks : 0,
       marksAvailable: report.totalAvailableMarks,
-      awardKey: paperId ? `paper:${paperId}` : assignmentId ? `assignment:${assignmentId}` : null,
+      awardKey: timed ? `mock:${timed.run.attemptId}` : paperId ? `paper:${paperId}` : assignmentId ? `assignment:${assignmentId}` : null,
     });
 
     timer.done({
@@ -1111,6 +1159,7 @@ export async function POST(request: Request) {
       xp,
     });
   } catch (err) {
+    if (err instanceof MockError) return NextResponse.json({ error: err.message }, { status: err.status });
     const message = err instanceof Error ? err.message : 'Failed to mark answers.';
     timer.done({ failed: true, error: message.slice(0, 200) });
     return NextResponse.json({ error: txt(message, MAX_AI_ERROR_TEXT) }, { status: 500 });

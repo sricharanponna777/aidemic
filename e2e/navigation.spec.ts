@@ -19,6 +19,7 @@ const STUDENT_ROUTES = [
   '/dashboard/ai-questions',
   '/dashboard/blurt',
   '/dashboard/exam-coach',
+  '/dashboard/mocks',
   '/dashboard/classes',
   '/dashboard/family',
   '/dashboard/settings',

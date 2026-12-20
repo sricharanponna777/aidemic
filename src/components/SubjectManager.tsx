@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { GraduationCap, Plus, Trash2 } from 'lucide-react';
+import { GraduationCap, Pencil, Plus, Trash2 } from 'lucide-react';
 import { buttonStyles } from '@/components/ui/button';
 import { PageLoader } from '@/components/PageLoader';
 import { Chip, Panel, PanelHeading, WorkspaceBody } from '@/components/ui/telemetry';
@@ -101,6 +101,11 @@ export function SubjectManager() {
   const [newSpecTier, setNewSpecTier] = useState('');
   const [subjectSaving, setSubjectSaving] = useState(false);
   const [subjectError, setSubjectError] = useState('');
+  // Editing changes a saved subject's board / specification / tier in place. Qualification
+  // and subject are fixed: changing those is a different course, so it is remove + add.
+  const [editing, setEditing] = useState<{ id: string; board: ExamBoard; specName: string; specTier: string } | null>(null);
+  const [editSaving, setEditSaving] = useState(false);
+  const [editError, setEditError] = useState('');
 
   const userCountry: Country = profile?.country ?? 'uk';
   const qualifications = getQualifications(userCountry);
@@ -201,16 +206,14 @@ export function SubjectManager() {
       setSubjectError(`Choose ${options.join(' or ')} for this subject.`);
       return;
     }
-    const duplicate = subjects.some(
-      (s) =>
-        s.subject === effectiveSubject &&
-        s.exam_board === effectiveBoard &&
-        s.exam_type === newType &&
-        (s.spec_name ?? '') === effectiveSpecName &&
-        (s.spec_tier ?? '') === newSpecTier,
-    );
+    // One specification per subject per qualification: a second board, spec or tier of
+    // the same subject is refused. The same subject under another qualification (CBSE
+    // Class 12 Physics alongside JEE Main Physics) is a different course and stays allowed.
+    const duplicate = subjects.some((s) => s.subject === effectiveSubject && s.exam_type === newType);
     if (duplicate) {
-      setSubjectError('That subject is already in your list.');
+      setSubjectError(
+        `${getSubjectLabel(effectiveSubject)} is already in your list for ${qualConfig?.dbName ?? 'this qualification'}. Remove it first to switch board, specification or tier.`,
+      );
       return;
     }
 
@@ -243,6 +246,90 @@ export function SubjectManager() {
       setNewSpecTier('');
     }
     setSubjectSaving(false);
+  };
+
+  // Boards that offer this subject for this qualification, with the same English Language
+  // rule as the add form.
+  const boardsFor = (subject: UserSubject): ExamBoard[] => {
+    const boards = (getQualificationConfig(userCountry, subject.exam_type)?.boards ?? []) as ExamBoard[];
+    if (subject.subject === 'english language' && boards.includes('aqa')) return ['aqa'];
+    return boards.filter((board) => getSelectableSubjects(board, subject.exam_type).includes(subject.subject));
+  };
+
+  const isEditable = (subject: UserSubject) => {
+    const entries = getSpecEntries(subject);
+    return boardsFor(subject).length > 1 || entries.length > 1 || entries.some((entry) => entry.tiers?.length);
+  };
+
+  const startEditing = (subject: UserSubject) => {
+    setEditError('');
+    setEditing({
+      id: subject.id,
+      board: subject.exam_board,
+      specName: subject.spec_name ?? '',
+      specTier: subject.spec_tier ?? '',
+    });
+  };
+
+  const handleSaveEdit = async () => {
+    if (!editing) return;
+    const original = subjects.find((s) => s.id === editing.id);
+    if (!original) return;
+    setEditError('');
+
+    const draft: UserSubject = { ...original, exam_board: editing.board, spec_name: editing.specName, spec_tier: editing.specTier };
+    const entries = getSpecEntries(draft);
+    const specName = entries.length === 1 ? entries[0].name : editing.specName;
+    const entry = entries.find((e) => e.name === specName);
+    if (!entry) {
+      setEditError('Choose the specification for this subject.');
+      return;
+    }
+    const specTier = entry.tiers?.length ? editing.specTier : '';
+    if (requiresTierSelection(draft, specName) && !specTier) {
+      setEditError(`Choose ${(entry.tiers ?? []).join(' or ')} for this subject.`);
+      return;
+    }
+    if (
+      editing.board === original.exam_board &&
+      specName === (original.spec_name ?? '') &&
+      specTier === (original.spec_tier ?? '')
+    ) {
+      setEditing(null);
+      return;
+    }
+
+    setEditSaving(true);
+    const specificationId = await resolveSpecificationId(supabase, {
+      qualificationLabel: getExamTypeLabel(original.exam_type),
+      boardLabel: getExamBoardLabel(editing.board),
+      subjectLabel: getSubjectLabel(original.subject),
+      specName,
+      specTier: specTier || null,
+    });
+    if (!specificationId) {
+      setEditError('Could not find that specification in the curriculum database.');
+      setEditSaving(false);
+      return;
+    }
+
+    // Same row, new specification: grades, paper dates and mock tests hang off the row id
+    // and stay attached.
+    const { data, error } = await supabase
+      .from('student_subjects')
+      .update({ specification_id: specificationId })
+      .eq('id', original.id)
+      .select(STUDENT_SUBJECT_SELECT)
+      .single();
+
+    if (error) {
+      setEditError(error.code === '23505' ? 'That specification is already in your list.' : 'Failed to save changes.');
+    } else {
+      const updated = mapStudentSubjectRow(data as unknown as StudentSubjectRow);
+      setSubjects((prev) => prev.map((s) => (s.id === original.id ? updated : s)));
+      setEditing(null);
+    }
+    setEditSaving(false);
   };
 
   const handleRemoveSubject = async (id: string) => {
@@ -481,15 +568,111 @@ export function SubjectManager() {
                       <Chip tone="success">{buildSpecString(subject.spec_name ?? '', subject.spec_tier ?? '', '')}</Chip>
                     ) : null}
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => handleRemoveSubject(subject.id)}
-                    className="text-content-subtle transition hover:text-danger"
-                    aria-label="Remove subject"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
+                  <div className="flex items-center gap-3">
+                    {isEditable(subject) && editing?.id !== subject.id ? (
+                      <button
+                        type="button"
+                        onClick={() => startEditing(subject)}
+                        className="text-content-subtle transition hover:text-accent"
+                        aria-label={`Edit ${subjectLabel}`}
+                      >
+                        <Pencil className="h-4 w-4" />
+                      </button>
+                    ) : null}
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveSubject(subject.id)}
+                      className="text-content-subtle transition hover:text-danger"
+                      aria-label="Remove subject"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
                 </div>
+                {editing?.id === subject.id ? (() => {
+                  const boards = boardsFor(subject);
+                  const draft: UserSubject = { ...subject, exam_board: editing.board, spec_name: editing.specName, spec_tier: editing.specTier };
+                  const entries = getSpecEntries(draft);
+                  const entry = entries.length === 1 ? entries[0] : entries.find((e) => e.name === editing.specName);
+                  return (
+                    <div className="mt-2.5 flex flex-wrap items-end gap-3 rounded-md border border-subtle bg-surface-sunken p-3">
+                      {boards.length > 1 ? (
+                        <label className={`flex flex-col gap-1 ${fieldLabelClass}`}>
+                          Exam board
+                          <select
+                            value={editing.board}
+                            onChange={(e) =>
+                              setEditing({ ...editing, board: e.target.value as ExamBoard, specName: '', specTier: '' })
+                            }
+                            className={smallFieldClass}
+                          >
+                            {boards.map((board) => (
+                              <option key={board} value={board}>
+                                {getExamBoardLabel(board)}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      ) : null}
+                      {entries.length > 1 ? (
+                        <label className={`flex flex-col gap-1 ${fieldLabelClass}`}>
+                          Specification
+                          <select
+                            value={editing.specName}
+                            onChange={(e) => setEditing({ ...editing, specName: e.target.value, specTier: '' })}
+                            className={smallFieldClass}
+                          >
+                            <option value="">Select specification</option>
+                            {entries.map((e) => (
+                              <option key={e.name} value={e.name}>
+                                {e.name}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      ) : null}
+                      {entry?.tiers?.length ? (
+                        <label className={`flex flex-col gap-1 ${fieldLabelClass}`}>
+                          {getTierLabel(subject.exam_type)}
+                          <select
+                            value={editing.specTier}
+                            onChange={(e) => setEditing({ ...editing, specTier: e.target.value })}
+                            className={smallFieldClass}
+                          >
+                            <option value="">Select {getTierLabel(subject.exam_type).toLowerCase()}</option>
+                            {entry.tiers.map((tier) => (
+                              <option key={tier} value={tier}>
+                                {tier}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      ) : null}
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={handleSaveEdit}
+                          disabled={editSaving || entries.length === 0}
+                          className={buttonStyles({ variant: 'primary', size: 'sm' })}
+                        >
+                          {editSaving ? 'Saving...' : 'Save'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditing(null)}
+                          disabled={editSaving}
+                          className={buttonStyles({ variant: 'ghost', size: 'sm' })}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                      {entries.length === 0 ? (
+                        <p className="w-full text-sm text-content-subtle">No specification options for this board.</p>
+                      ) : null}
+                      {editError ? <p className="w-full text-sm text-danger">{editError}</p> : null}
+                    </div>
+                  );
+                })() : null}
                 <div className="mt-2.5 flex flex-wrap items-center gap-3">
                   <GradeSelect
                     label="Predicted grade"

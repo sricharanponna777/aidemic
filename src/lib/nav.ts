@@ -15,6 +15,7 @@ import {
   Settings,
   Sparkles,
   Target,
+  Timer,
   TrendingUp,
   // GAMIFICATION PAUSED: Trophy,
   Users,
@@ -76,6 +77,13 @@ export const STUDENT_NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
+    label: "Mocks",
+    section: "Study",
+    items: [
+      { href: "/dashboard/mocks", label: "Timed Exams", icon: Timer },
+    ],
+  },
+  {
     label: "Improve",
     section: "Study",
     items: [
@@ -97,6 +105,7 @@ export const GROUP_ICONS: Record<string, LucideIcon> = {
   Learn: BookOpen,
   Review: ListChecks,
   Practice: Target,
+  Mocks: Timer,
   Improve: Compass,
 };
 
@@ -139,6 +148,7 @@ export const STUDENT_ONLY_PREFIXES = [
   "/dashboard/confidence",
   "/dashboard/planner",
   "/dashboard/ai-questions",
+  "/dashboard/mocks",
   "/dashboard/blurt",
   "/dashboard/exam-coach",
   "/dashboard/classes",
