@@ -594,6 +594,10 @@ export interface StudentSafePaper {
   status: PrintedPaperStatus;
   attemptId: string | null;
   createdAt: string;
+  /** The timed mock this sheet is a paper of, when it was printed from one. */
+  mockId: string | null;
+  /** Time allowed, printed on the sheet. Only mock papers carry one. */
+  durationMinutes: number | null;
   questions: StudentSafePaperQuestion[];
   transcript: PaperTranscriptEntry[] | null;
   pages: PrintedPaperPage[];

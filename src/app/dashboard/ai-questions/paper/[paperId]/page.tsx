@@ -27,6 +27,7 @@ import { downscaleToJpeg } from '@/lib/papers/downscale';
 import { isPdf, pdfToJpegPages } from '@/lib/papers/pdfPages';
 import { MAX_PAPER_PAGES, PAPER_SCANS_BUCKET } from '@/lib/papers/constants';
 import { countAnsweredEntries, LOW_CONFIDENCE } from '@/lib/papers/transcript';
+import { timeAllowed } from '@/lib/mocks/model';
 import type { PaperTranscriptEntry, StudentSafePaper } from '@/types';
 // GAMIFICATION PAUSED: import { announceXp } from '@/lib/gamification/client';
 
@@ -41,6 +42,10 @@ import type { PaperTranscriptEntry, StudentSafePaper } from '@/types';
  */
 
 const LETTERS = ['A', 'B', 'C', 'D'];
+
+/** Tallest answer box, in mm. A 40-mark mock question at 8 mm a mark would be taller than
+ *  A4 itself; the sheet already tells students to carry on on a separate page. */
+const MAX_ANSWER_SPACE_MM = 240;
 
 type Tone = 'info' | 'success' | 'error';
 
@@ -260,9 +265,12 @@ export default function PaperPage() {
         return;
       }
       // GAMIFICATION PAUSED: announceXp(body.xp);
-      // The marked attempt is a normal practice attempt from here on, so the
-      // existing attempt view renders it -- there is no separate paper report.
-      if (typeof body.attemptId === 'string' && body.attemptId) {
+      // A mock paper's result belongs with its mock's other papers. Otherwise the
+      // marked attempt is a normal practice attempt from here on, so the existing
+      // attempt view renders it -- there is no separate paper report.
+      if (paper.mockId) {
+        router.push(`/dashboard/mocks?mock=${paper.mockId}`);
+      } else if (typeof body.attemptId === 'string' && body.attemptId) {
         router.push(`/dashboard/ai-questions/stats/${body.attemptId}`);
       } else {
         router.push('/dashboard/ai-questions/stats');
@@ -276,9 +284,12 @@ export default function PaperPage() {
 
   const handleDelete = async () => {
     if (!paper) return;
-    if (!window.confirm('Delete this paper and the pages you uploaded? This cannot be undone.')) return;
+    const prompt = paper.mockId
+      ? 'Delete this printed paper and the pages you uploaded? This cannot be undone. You can generate a new paper for this mock afterwards.'
+      : 'Delete this paper and the pages you uploaded? This cannot be undone.';
+    if (!window.confirm(prompt)) return;
     const response = await fetch(`/api/papers/${paper.id}`, { method: 'DELETE' });
-    if (response.ok) router.push('/dashboard/ai-questions');
+    if (response.ok) router.push(paper.mockId ? `/dashboard/mocks?mock=${paper.mockId}` : '/dashboard/ai-questions');
     else setStatus({ tone: 'error', text: 'Could not delete the paper.' });
   };
 
@@ -314,6 +325,7 @@ export default function PaperPage() {
   }
 
   const isMarked = paper.status === 'marked';
+  const mockHref = paper.mockId ? `/dashboard/mocks?mock=${paper.mockId}` : '';
 
   return (
     <div className="space-y-6">
@@ -321,11 +333,15 @@ export default function PaperPage() {
       <div className="print:hidden">
         <PageHero
           icon={FileText}
-          eyebrow={`Practice / Paper ${paper.paperCode}`}
+          eyebrow={`${mockHref ? 'Mocks' : 'Practice'} / Paper ${paper.paperCode}`}
           title={paper.topic}
-          description="Print it, write your answers by hand, then photograph the pages and upload them here to be marked."
-          backHref="/dashboard/ai-questions"
-          backLabel="Smart Practice"
+          description={
+            paper.durationMinutes
+              ? `Print it and sit it in ${timeAllowed(paper.durationMinutes)}, writing your answers by hand. Then photograph the pages and upload them here to be marked.`
+              : 'Print it, write your answers by hand, then photograph the pages and upload them here to be marked.'
+          }
+          backHref={mockHref || '/dashboard/ai-questions'}
+          backLabel={mockHref ? 'Mocks' : 'Smart Practice'}
           actions={
             <>
               <Chip>● {paper.questions.length} questions</Chip>
@@ -361,7 +377,11 @@ export default function PaperPage() {
         <div className="flex items-center gap-2 rounded-field bg-success-muted px-3.5 py-2.5 text-body text-success print:hidden">
           <CheckCircle2 className="h-4 w-4" />
           This paper has been marked.
-          {paper.attemptId ? (
+          {mockHref ? (
+            <Link href={mockHref} className="font-semibold underline">
+              See the result in your mock
+            </Link>
+          ) : paper.attemptId ? (
             <Link href={`/dashboard/ai-questions/stats/${paper.attemptId}`} className="font-semibold underline">
               See the marks
             </Link>
@@ -379,6 +399,7 @@ export default function PaperPage() {
           <p className="mt-1 text-caption text-content-muted">
             {paper.subject}
             {paper.specification ? ` · ${paper.specification}` : ''} · {totalMarks} marks
+            {paper.durationMinutes ? ` · Time allowed: ${timeAllowed(paper.durationMinutes)}` : ''}
           </p>
           <p className="mt-3 text-caption text-content-subtle">
             Answer in the space under each question. If you need more room, carry on
@@ -422,7 +443,7 @@ export default function PaperPage() {
                 <div
                   data-print-lines
                   className="mt-3 rounded border border-subtle"
-                  style={{ height: `${Math.max(24, question.marks * 8)}mm` }}
+                  style={{ height: `${Math.min(MAX_ANSWER_SPACE_MM, Math.max(24, question.marks * 8))}mm` }}
                 />
               )}
             </li>

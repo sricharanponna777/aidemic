@@ -6,14 +6,27 @@ import {
   courseTopics,
   loadMock,
   MockError,
+  printRun,
   retainRuns,
   studentView,
   transition,
   updateMock,
 } from '@/lib/mocks/server';
 import { generateMock } from '@/lib/mocks/generate';
+import { buildFullPaper, buildFullPapers, resolveFullMock, sameFullPaper } from '@/lib/mocks/full';
+import { getSavedSpecName, type UserSubject } from '@/lib/ai/subjectConfig';
+import type { Topic } from '@/lib/mocks/model';
 
 export const maxDuration = 300;
+
+/** The course's real papers on its syllabus, or a refusal that says why there are none. */
+function fullTemplate(course: UserSubject, topics: Topic[]) {
+  const resolved = resolveFullMock(course, topics);
+  if ('template' in resolved) return resolved.template;
+  // A table name the seeded syllabus lacks is a data bug, not a student error.
+  if (resolved.missing) console.error('[mocks] full mock does not resolve', getSavedSpecName(course), resolved.missing);
+  throw new MockError(resolved.reason, 409);
+}
 
 async function handle(request: Request) {
   try {
@@ -34,7 +47,8 @@ async function handle(request: Request) {
       const subject = query.get('subject');
       if (subject !== null) {
         if (!uuid(subject)) throw new MockError('Invalid subject.');
-        return Response.json((await courseTopics(db, user.id, subject)).topics);
+        const { course, topics } = await courseTopics(db, user.id, subject);
+        return Response.json(query.get('full') === '1' ? fullTemplate(course, topics) : topics);
       }
       if (id !== null) {
         if (!uuid(id)) throw new MockError('Invalid mock.');
@@ -42,7 +56,7 @@ async function handle(request: Request) {
       }
       const result = await admin
         .from('timed_mocks')
-        .select('id,title,student_subject_id,version,in_progress')
+        .select('id,title,student_subject_id,version,in_progress,kind')
         .eq('user_id', user.id)
         .order('updated_at', { ascending: false });
       if (result.error) throw result.error;
@@ -67,6 +81,23 @@ async function handle(request: Request) {
       if (result.error) throw result.error;
       return Response.json(studentView(await loadMock(admin, user.id, result.data.id)));
     }
+    if (action === 'create-full') {
+      // The papers are built here from the course's real papers. The client sends only a
+      // title and the option topics the student studied.
+      if (!uuid(body.student_subject_id)) throw new MockError('Choose a subject.');
+      const { topics, course } = await courseTopics(db, user.id, body.student_subject_id);
+      const papers = buildFullPapers(fullTemplate(course, topics), topics, body.choices);
+      const title = typeof body.title === 'string' ? body.title.trim() : '';
+      if (!title || title.length > 100) throw new MockError('Give the mock a name of up to 100 characters.');
+      if (!papers) throw new MockError('Choose your options for every paper.');
+      const result = await admin
+        .from('timed_mocks')
+        .insert({ user_id: user.id, student_subject_id: body.student_subject_id, title, papers, kind: 'full' })
+        .select('id')
+        .single();
+      if (result.error) throw result.error;
+      return Response.json(studentView(await loadMock(admin, user.id, result.data.id)));
+    }
     if (!uuid(id) || !Number.isInteger(version)) throw new MockError('Invalid mock.');
     const mock = await loadMock(admin, user.id, id);
     if (version !== mock.version) throw new MockError('This mock has changed. Reopen it to continue.', 409);
@@ -86,7 +117,13 @@ async function handle(request: Request) {
       if (!data) throw new MockError('This mock changed. Refresh the list before deleting it.', 409);
       return Response.json(data);
     }
-    if (action === 'save') {
+    if (action === 'save' && mock.kind === 'full') {
+      // A full mock's papers are the real ones and its options were chosen once: only the
+      // name can change, whatever papers the request carries.
+      const title = typeof body.title === 'string' ? body.title.trim() : '';
+      if (!title || title.length > 100) throw new MockError('Give the mock a name of up to 100 characters.');
+      mock.title = title;
+    } else if (action === 'save') {
       const { topics, course } = await courseTopics(db, user.id, mock.student_subject_id);
       const papers = parsePapers(body.papers, topics, course);
       const title = typeof body.title === 'string' ? body.title.trim() : '';
@@ -99,11 +136,34 @@ async function handle(request: Request) {
       const paper = mock.papers.find((p) => p.id === paperId);
       if (!paper) throw new MockError('Paper not found.', 404);
       const run = mock.runs[paper.id];
-      if (action === 'generate') {
+      if (action === 'generate' && mock.kind === 'full') {
+        const { topics, course } = await courseTopics(db, user.id, mock.student_subject_id);
+        const resolved = resolveFullMock(course, topics);
+        const view = 'template' in resolved ? resolved.template.papers.find((p) => p.real === paper.real) : undefined;
+        const rebuilt = view && buildFullPaper(view, topics, paper.choices);
+        if (!view || !rebuilt || !sameFullPaper(paper, rebuilt))
+          throw new MockError(
+            "This course's syllabus has changed since the mock was created. Create a new full mock to sit it.",
+            409
+          );
+        mock.runs[paper.id] = await generateMock(db, user.id, course, topics, paper, view);
+      } else if (action === 'generate') {
         const { topics, course } = await courseTopics(db, user.id, mock.student_subject_id);
         if (!parsePapers([paper], topics, course))
           throw new MockError('Your syllabus has changed. Review your selections.');
         mock.runs[paper.id] = await generateMock(db, user.id, course, topics, paper);
+      } else if (action === 'print') {
+        if (!run || run.id !== runId) throw new MockError('Attempt not found.', 404);
+        const printed = await printRun(admin, user.id, mock, paper, run);
+        try {
+          await updateMock(admin, user.id, mock);
+        } catch (error) {
+          // A sheet no run points at would only turn up in the practice tray, as a mock
+          // the student cannot find again from their mocks.
+          await admin.from('printed_papers').delete().eq('id', printed).eq('user_id', user.id);
+          throw error;
+        }
+        return Response.json(studentView(mock));
       } else if (action === 'start' || action === 'answers' || action === 'submit') {
         if (!run || run.id !== runId) throw new MockError('Attempt not found.', 404);
         transition(run, paper, action, body.answers, action === 'start' ? Date.now() : receivedAt);

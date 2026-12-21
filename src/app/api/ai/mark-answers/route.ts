@@ -872,8 +872,12 @@ export async function POST(request: Request) {
     // level as exam_practice_attempts.attempt_mode, which the client already
     // writes directly. Deliberately not part of normalizePayload -- it is not
     // marking-prompt input, and assignment mode ignores it entirely.
-    const attemptMode = rawBody.mockId || rawBody.attemptMode === 'mock' ? 'mock' : 'practice';
+    // A printed paper overrides it below from its own row, which the server set when it
+    // created the sheet: paper mode is not at that client trust level.
+    let attemptMode: 'mock' | 'practice' = rawBody.mockId || rawBody.attemptMode === 'mock' ? 'mock' : 'practice';
     const paperId = typeof rawBody.paperId === 'string' ? txt(rawBody.paperId, 64) : '';
+    /** The time allowed on a printed mock paper; a practice paper has none. */
+    let paperMinutes: number | null = null;
 
     if (assignmentId && paperId) {
       return NextResponse.json({ error: 'An attempt is either an assignment or a paper, not both.' }, { status: 400 });
@@ -922,6 +926,8 @@ export async function POST(request: Request) {
       if (paper.status === 'marked') {
         return NextResponse.json({ error: 'This paper has already been marked.' }, { status: 409 });
       }
+      attemptMode = paper.attempt_mode === 'mock' ? 'mock' : 'practice';
+      paperMinutes = paper.duration_minutes;
 
       const paperQuestions = (paper.questions_payload ?? []) as PaperQuestion[];
       // A transcript posted with the request is the corrected one; fall back to
@@ -1129,7 +1135,7 @@ export async function POST(request: Request) {
         .insert({
           ...(timed ? {
             id: timed.run.attemptId, duration_minutes: timed.minutes, time_taken_seconds: timed.run.seconds,
-          } : {}),
+          } : paperMinutes ? { duration_minutes: paperMinutes } : {}),
           user_id: authData.user.id,
           subject: payload.subject,
           exam_board: payload.examBoard,

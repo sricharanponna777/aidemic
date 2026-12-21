@@ -105,9 +105,23 @@ const MAX_MARK_VALUE = 40;
  * every time: 2 of 2 such jobs in production failed after ~85 s. It stays the floor, so
  * a small batch (a mock's five, an English Language paper with its extracts) gets no
  * less room than before.
+ *
+ * REASONING_ALLOWANCE goes on top. A thinking model spends part of the cap on reasoning
+ * before it writes any JSON -- OpenRouter's max_tokens covers both -- and the production
+ * model thinks on every request: a mock batch at the old 6,000 stopped at its limit after
+ * 3,701 characters of JSON, about a thousand tokens (21 December 2026). A cap is not a
+ * charge, so the allowance costs nothing when the model thinks less.
  */
-export const generationTokenBudget = (questionCount: number) =>
-  Math.min(16_000, Math.max(6_000, 1_500 + 600 * Math.max(1, questionCount)));
+const REASONING_ALLOWANCE = 8_000;
+/**
+ * `plannedMarks` -- a mock batch's marks, which a free-form set does not fix -- grows both parts,
+ * since long answers take longer to reason about and to write: five 9-mark AQA GCSE Maths
+ * questions used up to 10,698 tokens, 4,568 of them reply and 6,130 reasoning (21 December 2026),
+ * and a mock paper may now carry 1.5 times the course's largest real paper.
+ */
+export const generationTokenBudget = (questionCount: number, plannedMarks = 0) =>
+  Math.min(16_000, Math.max(6_000, 1_500 + 600 * Math.max(1, questionCount), 1_500 + 150 * plannedMarks)) +
+  Math.max(REASONING_ALLOWANCE, 200 * plannedMarks);
 
 /** The provider stopped at the output limit: the JSON is incomplete, and resending the
  *  same request would only stop at the same place. */
@@ -334,6 +348,8 @@ const normalizePayload = (raw: GenerateQuestionsPayload, assignedMarks = false) 
     allowDiagram: requestedAllowDiagram && isDiagramCompletionTopic(subject, topic, subtopic, learningObjective),
     useOnlineResources: raw.useOnlineResources !== false,
     part: null as QuestionSetPart | null,
+    /** A mock batch's total marks, set from the server's plan; 0 for a free-form set. */
+    plannedMarks: 0,
   };
 };
 
@@ -960,10 +976,17 @@ const requestChatFallback = async (
         : '';
   const parsed = extractJson(textContent);
   if (!parsed) {
-    // Provider content includes the answer key. Only log diagnostic metadata.
+    // Provider content includes the answer key. Only log diagnostic metadata -- with the
+    // token counts, which show whether reasoning used up the cap.
+    const usage = chatBody.usage as
+      | { completion_tokens?: number; completion_tokens_details?: { reasoning_tokens?: number } }
+      | undefined;
     console.warn('[generate-questions] Invalid question JSON from /chat/completions', {
       finishReason: chatBody.choices?.[0]?.finish_reason,
       characters: textContent.length,
+      maxTokens,
+      outputTokens: usage?.completion_tokens,
+      reasoningTokens: usage?.completion_tokens_details?.reasoning_tokens,
     });
     if (chatBody.choices?.[0]?.finish_reason === 'length') throw new GenerationTruncatedError();
     throw new Error('AI chat/completions response was not valid question JSON.');
@@ -977,7 +1000,7 @@ const aiGenerate = async (
   difficultyNote: string = ''
 ): Promise<AIQuestionResult> => {
   const config = getAIConfig();
-  const maxTokens = generationTokenBudget(payload.questionCount);
+  const maxTokens = generationTokenBudget(payload.questionCount, payload.plannedMarks);
   const canUseWebSearch =
     payload.useOnlineResources &&
     ((config.isOpenAIHosted && config.baseUrl === OPENAI_DEFAULT_BASE_URL) || config.isOpenRouter);
@@ -1231,18 +1254,32 @@ async function validateTopicWithAI(
         model: config.model,
         messages: [{ role: 'user', content: prompt }],
         temperature: 0,
-        max_tokens: 80,
+        // The verdict is ~20 tokens, but a thinking model reasons first and max_tokens covers
+        // both: at 80 the production model spent 74 on reasoning and stopped at `{"valid`,
+        // which failed open, so no topic was ever refused (21 December 2026).
+        max_tokens: 80 + REASONING_ALLOWANCE,
         response_format: { type: 'json_object' },
       }),
     });
 
     if (!response.ok) return { valid: true, reason: '' }; // fail open
 
-    const data = (await response.json()) as { choices?: { message?: { content?: string } }[] };
+    const data = (await response.json()) as { choices?: { finish_reason?: string; message?: { content?: string } }[] };
     const content = data.choices?.[0]?.message?.content ?? '';
-    if (!content) return { valid: true, reason: '' };
-
-    const parsed = JSON.parse(content) as { valid?: boolean; reason?: string };
+    let parsed: { valid?: boolean; reason?: string } | null = null;
+    try {
+      parsed = content ? (JSON.parse(content) as { valid?: boolean; reason?: string }) : null;
+    } catch {
+      parsed = null;
+    }
+    if (!parsed) {
+      // Still fails open, but says so: that is how every verdict cut off at 80 went unnoticed.
+      console.warn('[generate-questions] Unreadable topic verdict; allowing the topic', {
+        finishReason: data.choices?.[0]?.finish_reason,
+        characters: content.length,
+      });
+      return { valid: true, reason: '' };
+    }
     const isValid = parsed.valid !== false;
 
     if (isValid) return { valid: true, reason: '' };
@@ -1269,7 +1306,9 @@ async function validateTopicWithAI(
 const cachedValidateTopicWithAI = (
   fields: Pick<ReturnType<typeof normalizePayload>, 'topic' | 'subject' | 'examBoard' | 'examType' | 'specification'>
 ) => {
-  const key = `ai:topic-validation:${JSON.stringify([fields.subject, fields.examBoard, fields.examType, fields.specification, fields.topic])}`;
+  // v2: every verdict cached before 21 December 2026 was a fail-open pass from a reply cut off
+  // at max_tokens 80, so none of them is a real verdict.
+  const key = `ai:topic-validation:v2:${JSON.stringify([fields.subject, fields.examBoard, fields.examType, fields.specification, fields.topic])}`;
   return getOrSetCache(key, 60 * 60 * 24 * 7, () => validateTopicWithAI(fields, getAIConfig()));
 };
 
@@ -1366,16 +1405,20 @@ export async function generateQuestionSet(
     /** Server-resolved syllabus entries, one per question. Never taken from the request. */
     mockPlan?: { focus: string; marks: number }[];
     previousQuestions?: string[];
+    /** A full mock paper's own rule, such as being non-calculator. Server-authored only. */
+    mockNote?: string;
   }
 ): Promise<GenerationSuccess | GenerationFailure> {
   const { supabase, userId, timer } = ctx;
   const onStage = ctx.onStage ?? (() => {});
   const payload = normalizePayload(rawBody, !!ctx.mockPlan);
+  if (ctx.mockPlan) payload.plannedMarks = ctx.mockPlan.reduce((sum, slot) => sum + slot.marks, 0);
   if (ctx.mockPlan && !usesAqaEnglishLanguagePapers(payload)) {
     payload.topic = 'Custom mock syllabus';
     payload.prompt = 'Follow this numbered syllabus exactly in order. Only test the assigned focus for each question. ' +
       'Use each assigned mark value exactly. Match the demand and mark scheme to it. Use MCQs only for one mark. ' +
       'Each question must be self-contained. Do not refer to missing diagrams or shared sources.\n' +
+      (ctx.mockNote ? ctx.mockNote + '\n' : '') +
       ctx.mockPlan.map(({ focus, marks }, i) => `${i + 1}. ${focus} [${marks} marks]`).join('\n');
     if (ctx.previousQuestions?.length) {
       payload.prompt += '\nAvoid repeating any of these earlier questions: ' +
@@ -1400,8 +1443,8 @@ export async function generateQuestionSet(
 
   // AI spec validation -- skipped for English Language (fixed paper formats have their own
   // logic), for mocks, and for a topic just matched against this qualification's curated
-  // list, which is exactly what the model call would confirm. Its cache is per serverless
-  // instance, so it mostly missed and cost a model call on nearly every request.
+  // list, which is exactly what the model call would confirm. It is cached only when Upstash
+  // is configured, and otherwise costs a model call on every request that needs it.
   // The difficulty note is an independent read, so the two run side by side.
   const needsSpecCheck = !ctx.mockPlan && !englishLanguagePaper && !curatedTopic;
   if (needsSpecCheck) onStage('validating');

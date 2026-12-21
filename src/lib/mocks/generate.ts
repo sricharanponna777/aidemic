@@ -7,6 +7,7 @@ import { checkAiRateLimit } from '@/lib/ai/rateLimit';
 import { createStageTimer } from '@/lib/ai/timing';
 import { allocate, type Topic, type Paper, fixedMarkScheme, validMarks } from './model';
 import { MockError, type Run } from './server';
+import { planFullPaper, type FullPaperView } from './full';
 import type { PaperQuestion } from '@/types';
 
 // A full 20-question set with mark schemes can exceed the provider's output limit.
@@ -53,16 +54,29 @@ async function verify(focus: string[], questions: PaperQuestion[], previous: str
   return flags?.every(Boolean) ?? false;
 }
 
+/** Fisher-Yates, so a regenerated full paper samples different subtopics. */
+function shuffle<T>(items: T[]): T[] {
+  const out = [...items];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
 export async function generateMock(
   supabase: SupabaseClient,
   userId: string,
   course: UserSubject,
   topics: Topic[],
-  paper: Paper
+  paper: Paper,
+  /** A full mock's real paper; its blocks decide the question plan instead of `allocate`. */
+  full?: FullPaperView
 ): Promise<Run> {
   const fixed = fixedMarkScheme(course, paper.selected);
-  if (!validMarks(paper.totalMarks)) throw new MockError('Choose a valid mark total.');
-  const slots = allocate(topics, paper, fixed);
+  if (!validMarks(paper.totalMarks, course)) throw new MockError('Choose a valid mark total.');
+  // AQA English Language's fixed scheme wins for a full paper too: it is that paper's real structure.
+  const slots = full && !fixed ? planFullPaper(full, topics, paper, shuffle) : allocate(topics, paper, fixed);
   if (!slots.length) throw new MockError('Choose at least one topic or subtopic.');
   if (slots.reduce((sum, slot) => sum + slot.marks, 0) !== paper.totalMarks)
     throw new MockError('Choose the required total for this English Language paper.');
@@ -95,7 +109,7 @@ export async function generateMock(
             allowDiagram: false,
             useOnlineResources: false,
           },
-          { supabase, userId, timer, mockPlan: batch, previousQuestions: previous }
+          { supabase, userId, timer, mockPlan: batch, previousQuestions: previous, mockNote: full?.note }
         );
         if (isGenerationFailure(result)) {
           if (result.status === 502) continue;

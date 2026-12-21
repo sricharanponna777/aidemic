@@ -1,7 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { PaperQuestion } from '@/types';
 import { toStudentSafePaperQuestions, totalPaperMarks } from '@/lib/papers/studentSafePaper';
-import { getSavedSpecEntry, getSavedSpecName, type UserSubject } from '@/lib/ai/subjectConfig';
+import { generatePaperCode } from '@/lib/papers/paperCode';
+import { getSavedSpecEntry, getSavedSpecLabel, getSavedSpecName, type UserSubject } from '@/lib/ai/subjectConfig';
 import {
   getMajorTopicsForSubject,
   isEnglishLiteratureSubject,
@@ -10,11 +11,14 @@ import {
 } from '@/lib/ai/majorTopics';
 import { mapStudentSubjectRow, STUDENT_SUBJECT_SELECT, type StudentSubjectRow } from '@/lib/ai/studentSubjects';
 import {
+  AQA_ENGLISH_LANGUAGE_PAPERS,
   FIXED_TOTAL,
   fixedMarkScheme,
   sameSettings,
+  uuid,
   type Mock,
   type Paper,
+  type Report,
   type RunView,
   type Topic,
 } from './model';
@@ -47,14 +51,7 @@ export async function courseTopics(db: SupabaseClient, userId: string, id: strin
   const row = data as unknown as StudentSubjectRow & { specification_id: string };
   const course = mapStudentSubjectRow(row);
   const spec = getSavedSpecName(course);
-  if (fixedMarkScheme(course, []) !== null)
-    return {
-      course,
-      topics: [
-        { id: 'aqa-1', name: 'Paper 1 · Fiction and creative writing', children: [] },
-        { id: 'aqa-2', name: 'Paper 2 · Viewpoints and perspectives', children: [] },
-      ],
-    };
+  if (fixedMarkScheme(course, []) !== null) return { course, topics: structuredClone(AQA_ENGLISH_LANGUAGE_PAPERS) };
   if (isEnglishLiteratureSubject(course, spec)) {
     const topics = (getSavedSpecEntry(course)?.options ?? []).map((name) => {
       const id = row.specification_id + '/' + name;
@@ -81,7 +78,7 @@ export async function courseTopics(db: SupabaseClient, userId: string, id: strin
 export async function loadMock(db: SupabaseClient, userId: string, id: string) {
   const { data, error } = await db
     .from('timed_mocks')
-    .select('id,version,title,student_subject_id,papers,runs')
+    .select('id,version,title,student_subject_id,papers,runs,kind')
     .eq('id', id)
     .eq('user_id', userId)
     .maybeSingle();
@@ -96,7 +93,95 @@ export async function loadMock(db: SupabaseClient, userId: string, id: string) {
     const fixed = paper.selected.some((id) => id === 'aqa-1' || id === 'aqa-2');
     return { ...rest, totalMarks: run ? totalPaperMarks(run.questions) : fixed ? FIXED_TOTAL : count * 4 };
   });
+  await resolvePrintedRuns(db, userId, mock);
   return mock;
+}
+
+/**
+ * A printed run's result lives on its printed paper, not on the mock. mark-answers marks
+ * the sheet like any other paper and never writes timed_mocks, so a paper being marked
+ * cannot race a mock open in another tab. Read the result back here: a marked sheet marks
+ * the run, and a deleted sheet -- or one whose attempt has since been deleted -- discards
+ * the run, so the paper can be generated afresh. Either is persisted with the next write.
+ */
+async function resolvePrintedRuns(db: SupabaseClient, userId: string, mock: StoredMock) {
+  const printed = Object.entries(mock.runs).filter(([, run]) => run.state === 'printed');
+  if (!printed.length) return;
+  // An id that is not a uuid would fail the whole query, and with it the mock.
+  const ids = printed.flatMap(([, run]) => (uuid(run.printedPaperId) ? [run.printedPaperId] : []));
+  const sheets = ids.length
+    ? await db.from('printed_papers').select('id,status,attempt_id').eq('user_id', userId).in('id', ids)
+    : { data: [], error: null };
+  if (sheets.error) throw sheets.error;
+  const byId = new Map(
+    ((sheets.data ?? []) as { id: string; status: string; attempt_id: string | null }[]).map((s) => [s.id, s])
+  );
+  const attemptIds = [...byId.values()].flatMap((s) => (s.status === 'marked' && s.attempt_id ? [s.attempt_id] : []));
+  const attempts = new Map<string, { marking_report: Report; answers_payload: unknown }>();
+  if (attemptIds.length) {
+    const rows = await db
+      .from('exam_practice_attempts')
+      .select('id,marking_report,answers_payload')
+      .eq('user_id', userId)
+      .in('id', attemptIds);
+    if (rows.error) throw rows.error;
+    for (const row of (rows.data ?? []) as { id: string; marking_report: Report; answers_payload: unknown }[])
+      attempts.set(row.id, row);
+  }
+  for (const [key, run] of printed) {
+    const sheet = byId.get(run.printedPaperId ?? '');
+    if (sheet?.status !== 'marked') {
+      if (!sheet) delete mock.runs[key];
+      continue;
+    }
+    const attempt = sheet.attempt_id ? attempts.get(sheet.attempt_id) : undefined;
+    if (!attempt?.marking_report) {
+      delete mock.runs[key];
+      continue;
+    }
+    const answers = attempt.answers_payload;
+    run.state = 'marked';
+    run.report = attempt.marking_report;
+    if (Array.isArray(answers) && answers.length === run.questions.length) run.answers = answers.map(String);
+  }
+}
+
+/**
+ * Turn a ready run into a printed paper. The row is built here from the stored questions
+ * -- answer key included, because marking reads it from the row -- so the key never
+ * travels through the browser. Marks are copied as they are: the practice generator's
+ * coercePaperQuestions caps a question at 30 marks, and a mock's extended response can
+ * carry 40 (AQA GCSE English Language Q5).
+ */
+export async function printRun(db: SupabaseClient, userId: string, mock: StoredMock, paper: Paper, run: Run) {
+  if (run.state !== 'ready') throw new MockError('This paper has already been started.', 409);
+  const row = {
+    user_id: userId,
+    subject: run.course.subject,
+    exam_board: run.course.exam_board,
+    exam_type: run.course.exam_type,
+    topic: (mock.title + ' · ' + paper.name).slice(0, 300),
+    specification: getSavedSpecLabel(run.course) || null,
+    source_material: run.source || null,
+    questions_payload: run.questions,
+    status: 'printed',
+    timed_mock_id: mock.id,
+    attempt_mode: 'mock',
+    duration_minutes: paper.minutes,
+  };
+  const insert = () =>
+    db
+      .from('printed_papers')
+      .insert({ ...row, paper_code: generatePaperCode() })
+      .select('id')
+      .maybeSingle();
+  let inserted = await insert();
+  // 23505 is a unique violation, which here can only be the paper code.
+  if (inserted.error?.code === '23505') inserted = await insert();
+  if (inserted.error || !inserted.data) throw inserted.error ?? new Error('Printed paper was not created.');
+  run.state = 'printed';
+  run.printedPaperId = inserted.data.id as string;
+  return run.printedPaperId;
 }
 export async function updateMock(db: SupabaseClient, userId: string, mock: StoredMock) {
   const { title, papers, runs, version, id } = mock;
@@ -119,6 +204,7 @@ export function studentView(mock: StoredMock): Mock {
     runs[key] = {
       id: r.id,
       state: r.state,
+      printedPaperId: r.printedPaperId,
       deadline: r.deadline,
       marks: totalPaperMarks(r.questions),
       questionMarks: r.questions.map((q) => q.marks),
@@ -129,7 +215,7 @@ export function studentView(mock: StoredMock): Mock {
     };
   }
   const { id, version, title, student_subject_id, papers } = mock;
-  return { id, version, title, student_subject_id, papers, runs, now: Date.now() };
+  return { id, version, title, student_subject_id, papers, runs, kind: mock.kind ?? 'custom', now: Date.now() };
 }
 export function retainRuns(mock: StoredMock, papers: Paper[]) {
   const runs: StoredMock['runs'] = {};
@@ -140,6 +226,8 @@ export function retainRuns(mock: StoredMock, papers: Paper[]) {
     if (next && sameSettings(old, next)) runs[old.id] = run;
     else if (run.state === 'live' || run.state === 'locked')
       throw new MockError('Finish the current sitting before changing this paper.', 409);
+    else if (run.state === 'printed')
+      throw new MockError('Mark or delete the printed copy of this paper before changing it.', 409);
   }
   return runs;
 }

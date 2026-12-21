@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   ArrowRight,
   Pencil,
@@ -10,6 +11,7 @@ import {
   Check,
   Clock,
   FileText,
+  Lock,
   Plus,
   Radar,
   Timer,
@@ -27,7 +29,7 @@ import {
   fixedMarkScheme,
   FIXED_TOTAL,
   MAX_QUESTIONS,
-  MAX_TOTAL,
+  maxTotalMarks,
   validMarks,
   newPaper,
   sameSettings,
@@ -37,14 +39,19 @@ import {
   type Topic,
   type Summary,
 } from '@/lib/mocks/model';
+import { fullMockStatus } from '@/lib/mocks/realPapers';
+import type { FullTemplate } from '@/lib/mocks/full';
 import { Syllabus } from './Syllabus';
+import { FullMockSetup } from './FullMockSetup';
 import { MockPapers } from './MockPapers';
 import { Sitting, Results } from './Sitting';
 import { readMock, request, message, send } from './client';
 
 export default function MocksPage() {
+  const router = useRouter();
   const { subjects, isLoading, error: subjectError } = useUserSubjects();
-  const [view, setView] = useState<'list' | 'new' | 'papers' | 'edit' | 'review'>('list');
+  const [view, setView] = useState<'list' | 'new' | 'full' | 'papers' | 'edit' | 'review'>('list');
+  const [fullSetup, setFullSetup] = useState<{ subjectId: string; template: FullTemplate } | null>(null);
   const [list, setList] = useState<Summary[] | null>(null);
   const [saved, setSaved] = useState<Mock | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -178,7 +185,41 @@ export default function MocksPage() {
     }
   }
 
-  async function perform(action: 'save' | 'generate' | 'start', paperId = active) {
+  async function startFull(subjectId: string) {
+    setBusy('Loading the real papers…');
+    setError('');
+    setNotice('');
+    try {
+      const template = await request<FullTemplate>('/api/mocks?full=1&subject=' + subjectId);
+      setFullSetup({ subjectId, template });
+      setView('full');
+      window.history.replaceState(null, '', window.location.pathname);
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setBusy('');
+    }
+  }
+
+  async function createFull(title: string, choices: Record<string, string[]>) {
+    if (!fullSetup) return;
+    setBusy('Creating your full mock…');
+    setError('');
+    try {
+      const mock = await send({ action: 'create-full', student_subject_id: fullSetup.subjectId, title, choices });
+      remember(mock);
+      setActive(mock.papers[0].id);
+      setFullSetup(null);
+      setView('papers');
+      setNotice('Full mock created. Generate each paper when you are ready to sit it.');
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setBusy('');
+    }
+  }
+
+  async function perform(action: 'save' | 'generate' | 'start' | 'print', paperId = active) {
     if (!draft || !draft.papers.some((p) => p.id === paperId)) return;
     setActive(paperId);
     setError('');
@@ -188,7 +229,9 @@ export default function MocksPage() {
         ? 'Generating and checking questions…'
         : action === 'start'
           ? 'Starting timer…'
-          : 'Saving…'
+          : action === 'print'
+            ? 'Preparing your paper to print…'
+            : 'Saving…'
     );
     try {
       let mock = saved;
@@ -212,6 +255,11 @@ export default function MocksPage() {
           runId: mock.runs[paperId]?.id,
         });
         remember(mock);
+      }
+      const sheet = action === 'print' ? mock.runs[paperId]?.printedPaperId : undefined;
+      if (sheet) {
+        router.push('/dashboard/ai-questions/paper/' + sheet);
+        return;
       }
       setView('papers');
       setNotice(
@@ -300,6 +348,33 @@ export default function MocksPage() {
       </Workspace>
     );
 
+  if (view === 'full' && fullSetup) {
+    const course = subjects.find((s) => s.id === fullSetup.subjectId);
+    return (
+      <Workspace>
+        <PageHeader
+          title={course ? getSubjectLabel(course.subject) + ' full mock' : 'Full mock'}
+          icon={Timer}
+          eyebrow="Mocks / Full mock"
+          description={course ? getSavedSpecLabel(course) : undefined}
+          className="border-b border-subtle"
+          actions={
+            <Button variant="secondary" disabled={!!busy} onClick={leave}>
+              All mocks
+            </Button>
+          }
+        />
+        {feedback}
+        <FullMockSetup
+          template={fullSetup.template}
+          defaultTitle={(course ? getSubjectLabel(course.subject) + ' ' : '') + 'full mock'}
+          busy={!!busy}
+          create={createFull}
+        />
+      </Workspace>
+    );
+  }
+
   if (view === 'list' || view === 'new')
     return (
       <Workspace>
@@ -307,7 +382,11 @@ export default function MocksPage() {
           title={view === 'new' ? 'Create a mock' : 'Mocks'}
           icon={Timer}
           eyebrow="Mocks / Timed exams"
-          description={view === 'new' ? 'Choose a subject to set up your papers.' : undefined}
+          description={
+            view === 'new'
+              ? 'A full mock is the real exam: every paper, with its topics, marks and time. A custom mock is one you design.'
+              : undefined
+          }
           className="border-b border-subtle"
           actions={
             view === 'list' && list ? (
@@ -343,17 +422,20 @@ export default function MocksPage() {
                     className="min-w-0 flex-1 basis-52 break-words text-left font-semibold hover:text-accent"
                   >
                     {m.title}
-                    <span className="mt-1 block text-xs font-normal text-content-muted">
+                    <span className="mt-1 flex flex-wrap items-center gap-2 text-xs font-normal text-content-muted">
+                      {m.kind === 'full' && <Chip>Full mock</Chip>}
                       {subjects.find((s) => s.id === m.student_subject_id)?.spec_name}
                     </span>
                   </button>
                   <div className="flex flex-wrap items-center gap-1">
                     {!m.in_progress && (
                       <>
-                        <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => open(m.id, true)}>
-                          <Pencil className="size-4" />
-                          Edit
-                        </Button>
+                        {m.kind !== 'full' && (
+                          <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => open(m.id, true)}>
+                            <Pencil className="size-4" />
+                            Edit
+                          </Button>
+                        )}
                         <Button size="sm" variant="danger-ghost" disabled={!!busy} onClick={() => remove(m)}>
                           <Trash2 className="size-4" />
                           Delete
@@ -385,20 +467,37 @@ export default function MocksPage() {
                 }
               />
             ) : (
-              subjects.map((s) => (
-                <button
-                  key={s.id}
-                  disabled={!!busy}
-                  className="flex w-full items-center justify-between gap-3 rounded-xl border border-subtle p-4 text-left hover:border-accent hover:bg-surface-sunken"
-                  onClick={() => create(s.id)}
-                >
-                  <span>
-                    <span className="block font-semibold">{getSubjectLabel(s.subject)}</span>
-                    <span className="text-sm text-content-muted">{getSavedSpecLabel(s)}</span>
-                  </span>
-                  <Plus className="size-5 shrink-0 text-accent" />
-                </button>
-              ))
+              subjects.map((s) => {
+                const full = fullMockStatus(s);
+                return (
+                  <div
+                    key={s.id}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-subtle p-4"
+                  >
+                    <span className="min-w-0 flex-1 basis-56">
+                      <span className="block font-semibold">{getSubjectLabel(s.subject)}</span>
+                      <span className="text-sm text-content-muted">{getSavedSpecLabel(s)}</span>
+                      {full && !full.available && (
+                        <span className="mt-1 block text-xs text-content-subtle">
+                          Full mock not available yet. {full.reason}
+                        </span>
+                      )}
+                    </span>
+                    <span className="flex flex-wrap gap-2">
+                      <Button variant="secondary" disabled={!!busy} onClick={() => create(s.id)}>
+                        <Plus className="size-4" />
+                        Custom mock
+                      </Button>
+                      {full?.available && (
+                        <Button disabled={!!busy} onClick={() => startFull(s.id)}>
+                          <Lock className="size-4" />
+                          Full mock
+                        </Button>
+                      )}
+                    </span>
+                  </div>
+                );
+              })
             )}
           </div>
         )}
@@ -424,7 +523,8 @@ export default function MocksPage() {
   const slots = allocate(topics, paper, current?.questionMarks ?? fixed);
   const distribution = new Map<string, number>();
   for (const slot of slots) distribution.set(slot.topic, (distribution.get(slot.topic) ?? 0) + slot.marks);
-  const invalidPaper = draft.papers.find((p) => !validMarks(p.totalMarks));
+  const maxMarks = maxTotalMarks(subject);
+  const invalidPaper = draft.papers.find((p) => !validMarks(p.totalMarks, subject));
   const valid = draft.title.trim() && draft.papers.every((p) => p.name.trim()) && !invalidPaper && !!topics.length;
   const canGenerate = valid && !!slots.length;
   const sidebar = (
@@ -437,7 +537,7 @@ export default function MocksPage() {
             <Clock className="size-3" />
             {paper.minutes} min
           </Chip>
-          {validMarks(paper.totalMarks) && (
+          {validMarks(paper.totalMarks, subject) && (
             <Chip>
               {paper.totalMarks} {paper.totalMarks === 1 ? 'mark' : 'marks'}
             </Chip>
@@ -618,12 +718,12 @@ export default function MocksPage() {
                 type="number"
                 inputMode="numeric"
                 min={1}
-                max={MAX_TOTAL}
+                max={maxMarks}
                 step={1}
                 required
                 disabled={fixed !== null}
                 value={paper.totalMarks || ''}
-                aria-invalid={!validMarks(paper.totalMarks)}
+                aria-invalid={!validMarks(paper.totalMarks, subject)}
                 className={fieldStyles('mt-1')}
                 onChange={(e) => edit({ totalMarks: Number(e.target.value) })}
               />
@@ -631,7 +731,7 @@ export default function MocksPage() {
           </div>
           {invalidPaper ? (
             <p role="alert" className="text-sm text-danger">
-              Enter a whole number from 1 to {MAX_TOTAL} for {invalidPaper.name || 'this paper'}.
+              Enter a whole number from 1 to {maxMarks} for {invalidPaper.name || 'this paper'}.
             </p>
           ) : (
             fixed === null && (

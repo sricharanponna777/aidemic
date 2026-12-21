@@ -16,12 +16,17 @@ export interface PaperRow {
   status: PrintedPaperStatus;
   attempt_id: string | null;
   created_at: string;
+  /** Set when the sheet is a timed mock paper sat by hand (migration 20261221200000). */
+  timed_mock_id: string | null;
+  attempt_mode: 'practice' | 'mock';
+  duration_minutes: number | null;
   printed_paper_pages: { id: string; page_index: number; storage_path: string }[] | null;
 }
 
 const PAPER_SELECT =
   'id, user_id, paper_code, subject, exam_board, exam_type, topic, specification, source_material, ' +
   'questions_payload, transcript_payload, status, attempt_id, created_at, ' +
+  'timed_mock_id, attempt_mode, duration_minutes, ' +
   'printed_paper_pages(id, page_index, storage_path)';
 
 /**

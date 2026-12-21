@@ -7,9 +7,21 @@ import {
   parsePapers,
   fixedMarkScheme,
   questionMarks,
+  maxTotalMarks,
   MAX_TOTAL,
+  timeAllowed,
 } from './model';
 import { transition, studentView, retainRuns, type StoredMock, type Run } from './server';
+import { specifications } from '@/lib/ai/subjectConfig';
+
+/** Every GCSE and A-Level specification the app offers. */
+const ukSpecs = Object.values(specifications).flatMap((byType) =>
+  Object.entries(byType)
+    .filter(([type]) => type === 'gcse' || type === 'a-level')
+    .flatMap(([, bySubject]) => Object.values(bySubject).flat())
+);
+/** The highest limit any course has: 1.5 × the largest real paper across them all. */
+const LARGEST_LIMIT = Math.max(...ukSpecs.map((spec) => Math.floor((spec.paperMarks ?? 0) * 1.5)));
 
 const topics = [
   {
@@ -82,7 +94,8 @@ describe('custom syllabuses', () => {
     ]);
   });
   it('uses every requested mark and stays within the generator and marker limits', () => {
-    for (let total = 1; total <= MAX_TOTAL; total++) {
+    expect(LARGEST_LIMIT).toBe(210); // OCR A-Level Computer Science: 140-mark papers
+    for (let total = 1; total <= LARGEST_LIMIT; total++) {
       for (const size of [1, 9, 30]) {
         const plan = questionMarks(total, size);
         if (
@@ -113,6 +126,27 @@ describe('custom syllabuses', () => {
       { name: ' ' },
     ])
       expect(parsePapers([{ ...two, ...patch }], topics)).toBeNull();
+  });
+  it('limits a paper to one and a half times the course’s largest real paper', () => {
+    const maths = { ...course, subject: 'mathematics' } as const; // AQA GCSE: 80-mark papers
+    const biology = { ...course, subject: 'biology' } as const; // AQA GCSE: 100-mark papers
+    const computing = { id: 'cs', subject: 'computer science', exam_board: 'ocr', exam_type: 'a-level' } as const;
+    const cbse = { id: 'cbse', subject: 'physics', exam_board: 'cbse', exam_type: 'cbse-12' } as const;
+    expect(maxTotalMarks(maths)).toBe(120);
+    expect(maxTotalMarks(biology)).toBe(150);
+    expect(maxTotalMarks(computing)).toBe(210);
+    // No real paper on record (India's courses): the old flat limit.
+    expect(maxTotalMarks(cbse)).toBe(MAX_TOTAL);
+    expect(parsePapers([{ ...two, totalMarks: 150 }], topics, biology)).toBeTruthy();
+    expect(parsePapers([{ ...two, totalMarks: 151 }], topics, biology)).toBeNull();
+    expect(parsePapers([{ ...two, totalMarks: 121 }], topics, maths)).toBeNull();
+  });
+  it('knows the largest real paper of every GCSE and A-Level specification', () => {
+    expect(ukSpecs.length).toBeGreaterThan(90);
+    for (const spec of ukSpecs) {
+      expect(spec.paperMarks, spec.name).toBeGreaterThanOrEqual(40);
+      expect(spec.paperMarks, spec.name).toBeLessThanOrEqual(150);
+    }
   });
   it('constrains fixed formats only for the correct course', () => {
     const english = { ...course, subject: 'english language' } as const;
@@ -161,5 +195,26 @@ describe('timed attempts', () => {
     expect(retainRuns(m, [{ ...two, totalMarks: 5 }])).toEqual({});
     transition(r, two, 'start', null, 0);
     expect(() => retainRuns(m, [three])).toThrow();
+  });
+  it('keeps a printed paper out of edits until it is marked or deleted', () => {
+    const r = { ...run(), state: 'printed' as const, printedPaperId: 'sheet' };
+    const m = mock(r);
+    expect(retainRuns(m, [two, three])).toEqual(m.runs);
+    expect(() => retainRuns(m, [{ ...two, totalMarks: 5 }])).toThrow(/printed copy/);
+    expect(() => retainRuns(m, [three])).toThrow(/printed copy/);
+    // A printed paper's questions are on the sheet already; its key is not.
+    const view = studentView(m).runs[two.id];
+    expect(view).toMatchObject({ state: 'printed', printedPaperId: 'sheet' });
+    expect(JSON.stringify(view)).not.toMatch(/secret|correctOption|internal|markScheme/);
+  });
+  it('states the time allowed the way a paper does', () => {
+    expect([45, 60, 90, 105, 135, 150].map(timeAllowed)).toEqual([
+      '45 minutes',
+      '1 hour',
+      '1 hour 30 minutes',
+      '1 hour 45 minutes',
+      '2 hours 15 minutes',
+      '2 hours 30 minutes',
+    ]);
   });
 });

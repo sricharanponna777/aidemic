@@ -85,12 +85,23 @@ afterEach(() => {
 });
 
 describe('generation output budget', () => {
-  it('grows with the question count and never drops below the old fixed 6,000', () => {
-    expect(generationTokenBudget(1)).toBe(6000);
-    expect(generationTokenBudget(5)).toBe(6000);
-    // ~300 tokens a question plus overhead is what 20 actually needs.
-    expect(generationTokenBudget(20)).toBeGreaterThanOrEqual(1500 + 20 * 300);
-    expect(generationTokenBudget(10_000)).toBe(16_000);
+  it('grows with the question count, on top of room for the model to reason', () => {
+    // The old fixed 6,000 is the floor for the reply, plus 8,000 for reasoning: a mock
+    // batch at 6,000 in all was cut off after about a thousand tokens of JSON.
+    expect(generationTokenBudget(1)).toBe(14_000);
+    expect(generationTokenBudget(5)).toBe(14_000);
+    // ~300 tokens a question plus overhead is what 20 actually needs, before reasoning.
+    expect(generationTokenBudget(20)).toBeGreaterThanOrEqual(8_000 + 1500 + 20 * 300);
+    expect(generationTokenBudget(10_000)).toBe(24_000);
+  });
+
+  it('grows with a mock batch’s marks', () => {
+    // Five 9-mark AQA GCSE Maths questions used up to 10,698 tokens on the production model.
+    expect(generationTokenBudget(5, 45)).toBeGreaterThanOrEqual(1.5 * 10_698);
+    // A batch of short questions keeps the flat budget.
+    expect(generationTokenBudget(5, 15)).toBe(14_000);
+    // The heaviest batch any course can plan: five 16-mark OCR A-Level Computer Science questions.
+    expect(generationTokenBudget(5, 80)).toBeGreaterThan(generationTokenBudget(5, 45));
   });
 
   it('halves a request cut off at the output limit instead of resending it', async () => {
@@ -161,5 +172,39 @@ describe('generation in parts', () => {
     expect(result.questionCount).toBe(12);
     // Three parts of 4; the second fails and one backfill asks for its 4.
     expect(requested).toEqual([4, 4, 4, 4]);
+  });
+});
+
+describe('topic check', () => {
+  it('leaves the model room to think before its verdict, and refuses a topic it rejects', async () => {
+    vi.stubEnv('AI_BASE_URL', 'https://openrouter.ai/api/v1');
+    vi.stubEnv('AI_API_KEY', 'test-key');
+    vi.stubEnv('AI_MODEL', 'test-model');
+    const checks: Array<{ max_tokens?: number }> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: unknown, init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body)) as { max_tokens?: number; messages?: Array<{ content?: string }> };
+        if (!body.messages?.[0]?.content?.includes('genuinely assessable')) {
+          return Response.json({ error: { message: 'generation must not start' } }, { status: 500 });
+        }
+        checks.push(body);
+        return Response.json({
+          choices: [{ finish_reason: 'stop', message: { content: '{"valid": false, "reason": "Rotational dynamics is Class 11."}' } }],
+        });
+      })
+    );
+
+    // An India course has no built-in topic list, so the topic goes to the model.
+    const result = await generateQuestionSet(
+      { ...payload(5), subject: 'physics', examBoard: 'cbse', examType: 'cbse-12', specification: '', topic: 'Rotational dynamics' },
+      ctx()
+    );
+
+    expect(checks).toHaveLength(1);
+    // At 80 the production model spent 74 tokens thinking and stopped at `{"valid`, which read
+    // as a pass: no topic was ever refused.
+    expect(checks[0].max_tokens).toBeGreaterThanOrEqual(1_000);
+    expect(result).toEqual({ error: 'Rotational dynamics is Class 11.', status: 400 });
   });
 });

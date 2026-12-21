@@ -77,17 +77,17 @@ export const STUDENT_NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
-    label: "Mocks",
-    section: "Study",
-    items: [
-      { href: "/dashboard/mocks", label: "Timed Exams", icon: Timer },
-    ],
-  },
-  {
     label: "Improve",
     section: "Study",
     items: [
       { href: "/dashboard/exam-coach", label: "Exam Coach", icon: Compass },
+    ],
+  },
+  {
+    label: "Mocks",
+    section: "Study",
+    items: [
+      { href: "/dashboard/mocks", label: "Timed Exams", icon: Timer },
     ],
   },
   {

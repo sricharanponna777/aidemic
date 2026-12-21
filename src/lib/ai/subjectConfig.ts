@@ -25,7 +25,9 @@ export type UserSubject = {
   spec_tier?: string | null;
 };
 
-export type SpecEntry = { name: string; tiers?: string[]; options?: string[]; papers?: number };
+/** `paperMarks`: marks on the course's largest written exam paper, from the board's specification
+ *  (GCSE and A-Level only). A mock paper may carry one and a half times it. */
+export type SpecEntry = { name: string; tiers?: string[]; options?: string[]; papers?: number; paperMarks?: number };
 type SpecBoard = Record<string, Record<string, Record<string, SpecEntry[]>>>;
 
 export const specifications = specificationsData as SpecBoard;
@@ -69,6 +71,10 @@ export const getTierLabel = (examType?: string | null) =>
 
 export const getPaperCount = (subject: UserSubject | null, specName?: string | null): number =>
   getSelectedSpecEntry(subject, specName ?? getSavedSpecName(subject))?.papers ?? 0;
+
+/** Marks on the course's largest real paper, or 0 where the app does not know them. */
+export const getLargestPaperMarks = (subject: UserSubject | null): number =>
+  getSavedSpecEntry(subject)?.paperMarks ?? 0;
 
 export const getPaperOptions = (subject: UserSubject | null, specName?: string | null): string[] => {
   const count = getPaperCount(subject, specName);

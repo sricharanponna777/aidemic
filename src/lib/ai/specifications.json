@@ -8,7 +8,8 @@
             "Foundation",
             "Higher"
           ],
-          "papers": 2
+          "papers": 2,
+          "paperMarks": 100
         }
       ],
       "chemistry": [
@@ -18,7 +19,8 @@
             "Foundation",
             "Higher"
           ],
-          "papers": 2
+          "papers": 2,
+          "paperMarks": 100
         }
       ],
       "physics": [
@@ -28,7 +30,8 @@
             "Foundation",
             "Higher"
           ],
-          "papers": 2
+          "papers": 2,
+          "paperMarks": 100
         }
       ],
       "combined science (biology)": [
@@ -38,7 +41,8 @@
             "Foundation",
             "Higher"
           ],
-          "papers": 2
+          "papers": 2,
+          "paperMarks": 70
         }
       ],
       "combined science (chemistry)": [
@@ -48,7 +52,8 @@
             "Foundation",
             "Higher"
           ],
-          "papers": 2
+          "papers": 2,
+          "paperMarks": 70
         }
       ],
       "combined science (physics)": [
@@ -58,7 +63,8 @@
             "Foundation",
             "Higher"
           ],
-          "papers": 2
+          "papers": 2,
+          "paperMarks": 70
         }
       ],
       "mathematics": [
@@ -68,13 +74,15 @@
             "Foundation",
             "Higher"
           ],
-          "papers": 3
+          "papers": 3,
+          "paperMarks": 80
         }
       ],
       "english": [
         {
           "name": "AQA GCSE English Language",
-          "papers": 2
+          "papers": 2,
+          "paperMarks": 80
         },
         {
           "name": "AQA GCSE English Literature",
@@ -82,21 +90,35 @@
             "Macbeth",
             "Romeo and Juliet",
             "The Tempest",
+            "The Merchant of Venice",
             "Much Ado About Nothing",
+            "Julius Caesar",
             "A Christmas Carol",
             "Dr Jekyll and Mr Hyde",
+            "Great Expectations",
+            "Jane Eyre",
             "Frankenstein",
             "Pride and Prejudice",
+            "The Sign of Four",
             "An Inspector Calls",
             "Blood Brothers",
             "DNA",
+            "A Taste of Honey",
+            "Princess & The Hustler",
+            "Leave Taking",
             "Lord of the Flies",
+            "Telling Tales",
             "Animal Farm",
+            "Anita and Me",
+            "Pigeon English",
+            "My Name is Leon",
             "Power and Conflict poetry",
             "Love and Relationships poetry",
+            "Worlds and Lives poetry",
             "Unseen poetry"
           ],
-          "papers": 2
+          "papers": 2,
+          "paperMarks": 96
         }
       ],
       "history": [
@@ -117,43 +139,50 @@
             "Norman England, c1066–c1100",
             "Medieval England: The Reign of Edward I, 1272–1307"
           ],
-          "papers": 2
+          "papers": 2,
+          "paperMarks": 84
         }
       ],
       "geography": [
         {
           "name": "AQA GCSE Geography",
-          "papers": 3
+          "papers": 3,
+          "paperMarks": 88
         }
       ],
       "economics": [
         {
           "name": "AQA GCSE Economics",
-          "papers": 2
+          "papers": 2,
+          "paperMarks": 80
         }
       ],
       "psychology": [
         {
           "name": "AQA GCSE Psychology",
-          "papers": 2
+          "papers": 2,
+          "paperMarks": 100
         }
       ],
       "business": [
         {
           "name": "AQA GCSE Business",
-          "papers": 2
+          "papers": 2,
+          "paperMarks": 90
         }
       ],
       "computer science": [
         {
           "name": "AQA GCSE Computer Science",
-          "papers": 2
+          "papers": 2,
+          "paperMarks": 90
         }
       ],
       "english language": [
         {
           "name": "AQA GCSE English Language",
-          "papers": 2
+          "papers": 2,
+          "paperMarks": 80
         }
       ],
       "english literature": [
@@ -163,21 +192,35 @@
             "Macbeth",
             "Romeo and Juliet",
             "The Tempest",
+            "The Merchant of Venice",
             "Much Ado About Nothing",
+            "Julius Caesar",
             "A Christmas Carol",
             "Dr Jekyll and Mr Hyde",
+            "Great Expectations",
+            "Jane Eyre",
             "Frankenstein",
             "Pride and Prejudice",
+            "The Sign of Four",
             "An Inspector Calls",
             "Blood Brothers",
             "DNA",
+            "A Taste of Honey",
+            "Princess & The Hustler",
+            "Leave Taking",
             "Lord of the Flies",
+            "Telling Tales",
             "Animal Farm",
+            "Anita and Me",
+            "Pigeon English",
+            "My Name is Leon",
             "Power and Conflict poetry",
             "Love and Relationships poetry",
+            "Worlds and Lives poetry",
             "Unseen poetry"
           ],
-          "papers": 2
+          "papers": 2,
+          "paperMarks": 96
         }
       ]
     },
@@ -185,59 +228,148 @@
       "biology": [
         {
           "name": "AQA A-Level Biology",
-          "papers": 3
+          "papers": 3,
+          "paperMarks": 91
         }
       ],
       "chemistry": [
         {
           "name": "AQA A-Level Chemistry",
-          "papers": 3
+          "papers": 3,
+          "paperMarks": 105
         }
       ],
       "physics": [
         {
           "name": "AQA A-Level Physics",
-          "papers": 3
+          "papers": 3,
+          "paperMarks": 85
         }
       ],
       "mathematics": [
         {
           "name": "AQA A-Level Mathematics",
-          "papers": 3
+          "papers": 3,
+          "paperMarks": 100
         }
       ],
       "english": [
         {
           "name": "AQA A-Level English Language",
-          "papers": 2
+          "papers": 2,
+          "paperMarks": 100
         },
         {
           "name": "AQA A-Level English Literature A",
           "options": [
             "Othello",
+            "The Taming of the Shrew",
+            "Measure for Measure",
+            "The Winter's Tale",
+            "Unseen poetry",
+            "Persuasion",
+            "Jane Eyre",
+            "Wuthering Heights",
+            "The Awakening",
+            "Tess of the D'Urbervilles",
             "The Great Gatsby",
-            "A Streetcar Named Desire",
+            "A Room with a View",
+            "The Go-Between",
+            "Rebecca",
+            "Atonement",
+            "The Island of Missing Trees",
+            "Love Poetry through the Ages: pre-1900",
+            "Love Poetry through the Ages: post-1900",
+            "Regeneration",
+            "Birdsong",
+            "Oh! What a Lovely War",
+            "Journey's End",
+            "Up the Line to Death",
+            "Scars Upon My Heart",
             "The Handmaid's Tale",
-            "Skirrid Hill",
-            "Songs of Innocence and Experience",
+            "Waterland",
+            "Top Girls",
+            "A Streetcar Named Desire",
             "Feminine Gospels",
-            "Modern Times anthology"
+            "Skirrid Hill",
+            "Unseen prose",
+            "Life Class",
+            "A Long, Long Way",
+            "The First Casualty",
+            "Goodbye to All That",
+            "A Farewell to Arms",
+            "Strange Meeting",
+            "Wake",
+            "All Quiet on the Western Front",
+            "The Return of the Soldier",
+            "The Accrington Pals",
+            "Blackadder Goes Forth",
+            "My Boy Jack",
+            "The Wipers Times",
+            "The Penguin Book of First World War Poetry",
+            "The Oxford Book of War Poetry",
+            "The War Poems of Wilfred Owen",
+            "Mr Loverman",
+            "Spies",
+            "One Flew Over the Cuckoo's Nest",
+            "The God of Small Things",
+            "The Help",
+            "The Color Purple",
+            "Oranges are not the Only Fruit",
+            "Revolutionary Road",
+            "Translations",
+            "All My Sons",
+            "Our Country's Good",
+            "Cat on a Hot Tin Roof",
+            "Tony Harrison: Selected Poems",
+            "Seamus Heaney: New Selected Poems 1966–1987",
+            "Birthday Letters",
+            "Ariel"
           ],
-          "papers": 2
+          "papers": 2,
+          "paperMarks": 75
         },
         {
           "name": "AQA A-Level English Literature B",
           "options": [
+            "Othello",
             "King Lear",
-            "Hamlet",
-            "Macbeth",
+            "The Taming of the Shrew",
+            "Twelfth Night",
+            "The Great Gatsby",
+            "Tess of the D'Urbervilles",
+            "Keats: Lamia, Isabella, La Belle Dame Sans Merci and The Eve of St. Agnes",
+            "Death of a Salesman",
+            "Richard II",
+            "Tragedy poetry anthology",
+            "Emma",
+            "The Nun's Priest's Tale",
+            "She Stoops to Conquer",
+            "Small Island",
+            "The Importance of Being Earnest",
+            "Comedy poetry anthology",
+            "Unseen passage",
+            "When Will There Be Good News?",
             "The Murder of Roger Ackroyd",
+            "The Rime of the Ancient Mariner",
+            "Crabbe, Browning and Wilde: crime poems",
+            "Oliver Twist",
+            "Brighton Rock",
             "Atonement",
-            "The Kite Runner",
+            "Hamlet",
+            "Kala",
             "The Handmaid's Tale",
-            "Poetry anthology"
+            "Songs of Innocence and of Experience",
+            "Harvest",
+            "Hard Times",
+            "Brotherless Night",
+            "Tony Harrison: Selected Poems",
+            "The Kite Runner",
+            "A Doll's House",
+            "Henry IV Part I"
           ],
-          "papers": 2
+          "papers": 2,
+          "paperMarks": 75
         }
       ],
       "history": [
@@ -260,43 +392,50 @@
             "2R – The Cold War, c1945–1991",
             "2S – The Making of Modern Britain, 1951–2007"
           ],
-          "papers": 2
+          "papers": 2,
+          "paperMarks": 80
         }
       ],
       "geography": [
         {
           "name": "AQA A-Level Geography",
-          "papers": 2
+          "papers": 2,
+          "paperMarks": 120
         }
       ],
       "economics": [
         {
           "name": "AQA A-Level Economics",
-          "papers": 3
+          "papers": 3,
+          "paperMarks": 80
         }
       ],
       "psychology": [
         {
           "name": "AQA A-Level Psychology",
-          "papers": 3
+          "papers": 3,
+          "paperMarks": 96
         }
       ],
       "business": [
         {
           "name": "AQA A-Level Business",
-          "papers": 3
+          "papers": 3,
+          "paperMarks": 100
         }
       ],
       "computer science": [
         {
           "name": "AQA A-Level Computer Science",
-          "papers": 2
+          "papers": 2,
+          "paperMarks": 100
         }
       ],
       "english language": [
         {
           "name": "AQA A-Level English Language",
-          "papers": 2
+          "papers": 2,
+          "paperMarks": 100
         }
       ],
       "english literature": [
@@ -304,29 +443,113 @@
           "name": "AQA A-Level English Literature A",
           "options": [
             "Othello",
+            "The Taming of the Shrew",
+            "Measure for Measure",
+            "The Winter's Tale",
+            "Unseen poetry",
+            "Persuasion",
+            "Jane Eyre",
+            "Wuthering Heights",
+            "The Awakening",
+            "Tess of the D'Urbervilles",
             "The Great Gatsby",
-            "A Streetcar Named Desire",
+            "A Room with a View",
+            "The Go-Between",
+            "Rebecca",
+            "Atonement",
+            "The Island of Missing Trees",
+            "Love Poetry through the Ages: pre-1900",
+            "Love Poetry through the Ages: post-1900",
+            "Regeneration",
+            "Birdsong",
+            "Oh! What a Lovely War",
+            "Journey's End",
+            "Up the Line to Death",
+            "Scars Upon My Heart",
             "The Handmaid's Tale",
-            "Skirrid Hill",
-            "Songs of Innocence and Experience",
+            "Waterland",
+            "Top Girls",
+            "A Streetcar Named Desire",
             "Feminine Gospels",
-            "Modern Times anthology"
+            "Skirrid Hill",
+            "Unseen prose",
+            "Life Class",
+            "A Long, Long Way",
+            "The First Casualty",
+            "Goodbye to All That",
+            "A Farewell to Arms",
+            "Strange Meeting",
+            "Wake",
+            "All Quiet on the Western Front",
+            "The Return of the Soldier",
+            "The Accrington Pals",
+            "Blackadder Goes Forth",
+            "My Boy Jack",
+            "The Wipers Times",
+            "The Penguin Book of First World War Poetry",
+            "The Oxford Book of War Poetry",
+            "The War Poems of Wilfred Owen",
+            "Mr Loverman",
+            "Spies",
+            "One Flew Over the Cuckoo's Nest",
+            "The God of Small Things",
+            "The Help",
+            "The Color Purple",
+            "Oranges are not the Only Fruit",
+            "Revolutionary Road",
+            "Translations",
+            "All My Sons",
+            "Our Country's Good",
+            "Cat on a Hot Tin Roof",
+            "Tony Harrison: Selected Poems",
+            "Seamus Heaney: New Selected Poems 1966–1987",
+            "Birthday Letters",
+            "Ariel"
           ],
-          "papers": 2
+          "papers": 2,
+          "paperMarks": 75
         },
         {
           "name": "AQA A-Level English Literature B",
           "options": [
+            "Othello",
             "King Lear",
-            "Hamlet",
-            "Macbeth",
+            "The Taming of the Shrew",
+            "Twelfth Night",
+            "The Great Gatsby",
+            "Tess of the D'Urbervilles",
+            "Keats: Lamia, Isabella, La Belle Dame Sans Merci and The Eve of St. Agnes",
+            "Death of a Salesman",
+            "Richard II",
+            "Tragedy poetry anthology",
+            "Emma",
+            "The Nun's Priest's Tale",
+            "She Stoops to Conquer",
+            "Small Island",
+            "The Importance of Being Earnest",
+            "Comedy poetry anthology",
+            "Unseen passage",
+            "When Will There Be Good News?",
             "The Murder of Roger Ackroyd",
+            "The Rime of the Ancient Mariner",
+            "Crabbe, Browning and Wilde: crime poems",
+            "Oliver Twist",
+            "Brighton Rock",
             "Atonement",
-            "The Kite Runner",
+            "Hamlet",
+            "Kala",
             "The Handmaid's Tale",
-            "Poetry anthology"
+            "Songs of Innocence and of Experience",
+            "Harvest",
+            "Hard Times",
+            "Brotherless Night",
+            "Tony Harrison: Selected Poems",
+            "The Kite Runner",
+            "A Doll's House",
+            "Henry IV Part I"
           ],
-          "papers": 2
+          "papers": 2,
+          "paperMarks": 75
         }
       ]
     }
@@ -340,7 +563,8 @@
             "Foundation",
             "Higher"
           ],
-          "papers": 2
+          "papers": 2,
+          "paperMarks": 100
         }
       ],
       "chemistry": [
@@ -350,7 +574,8 @@
             "Foundation",
             "Higher"
           ],
-          "papers": 2
+          "papers": 2,
+          "paperMarks": 100
         }
       ],
       "physics": [
@@ -360,7 +585,8 @@
             "Foundation",
             "Higher"
           ],
-          "papers": 2
+          "papers": 2,
+          "paperMarks": 100
         }
       ],
       "combined science (biology)": [
@@ -370,7 +596,8 @@
             "Foundation",
             "Higher"
           ],
-          "papers": 2
+          "papers": 2,
+          "paperMarks": 60
         }
       ],
       "combined science (chemistry)": [
@@ -380,7 +607,8 @@
             "Foundation",
             "Higher"
           ],
-          "papers": 2
+          "papers": 2,
+          "paperMarks": 60
         }
       ],
       "combined science (physics)": [
@@ -390,7 +618,8 @@
             "Foundation",
             "Higher"
           ],
-          "papers": 2
+          "papers": 2,
+          "paperMarks": 60
         }
       ],
       "mathematics": [
@@ -400,13 +629,15 @@
             "Foundation",
             "Higher"
           ],
-          "papers": 3
+          "papers": 3,
+          "paperMarks": 80
         }
       ],
       "english": [
         {
           "name": "Edexcel GCSE English Language",
-          "papers": 2
+          "papers": 2,
+          "paperMarks": 96
         },
         {
           "name": "Edexcel GCSE English Literature",
@@ -427,7 +658,8 @@
             "Relationships poetry anthology",
             "Unseen poetry"
           ],
-          "papers": 2
+          "papers": 2,
+          "paperMarks": 80
         }
       ],
       "history": [
@@ -450,47 +682,48 @@
             "Warfare and British Society, c1250–present",
             "Migrants in Britain, c800–present"
           ],
-          "papers": 2
+          "papers": 3,
+          "paperMarks": 64
         }
       ],
       "geography": [
         {
           "name": "Edexcel GCSE Geography A",
-          "papers": 3
+          "papers": 3,
+          "paperMarks": 94
         },
         {
           "name": "Edexcel GCSE Geography B",
-          "papers": 3
-        }
-      ],
-      "economics": [
-        {
-          "name": "Edexcel GCSE Economics",
-          "papers": 2
+          "papers": 3,
+          "paperMarks": 94
         }
       ],
       "psychology": [
         {
           "name": "Edexcel GCSE Psychology",
-          "papers": 2
+          "papers": 2,
+          "paperMarks": 98
         }
       ],
       "business": [
         {
           "name": "Edexcel GCSE Business",
-          "papers": 2
+          "papers": 2,
+          "paperMarks": 90
         }
       ],
       "computer science": [
         {
           "name": "Edexcel GCSE Computer Science",
-          "papers": 2
+          "papers": 2,
+          "paperMarks": 75
         }
       ],
       "english language": [
         {
           "name": "Edexcel GCSE English Language",
-          "papers": 2
+          "papers": 2,
+          "paperMarks": 96
         }
       ],
       "english literature": [
@@ -513,7 +746,8 @@
             "Relationships poetry anthology",
             "Unseen poetry"
           ],
-          "papers": 2
+          "papers": 2,
+          "paperMarks": 80
         }
       ]
     },
@@ -521,39 +755,46 @@
       "biology": [
         {
           "name": "Edexcel A-Level Biology A",
-          "papers": 3
+          "papers": 3,
+          "paperMarks": 100
         },
         {
           "name": "Edexcel A-Level Biology B",
-          "papers": 3
+          "papers": 3,
+          "paperMarks": 120
         }
       ],
       "chemistry": [
         {
           "name": "Edexcel A-Level Chemistry",
-          "papers": 3
+          "papers": 3,
+          "paperMarks": 120
         }
       ],
       "physics": [
         {
           "name": "Edexcel A-Level Physics",
-          "papers": 3
+          "papers": 3,
+          "paperMarks": 120
         }
       ],
       "mathematics": [
         {
           "name": "Edexcel A-Level Mathematics",
-          "papers": 3
+          "papers": 3,
+          "paperMarks": 100
         }
       ],
       "english": [
         {
           "name": "Edexcel A-Level English Language",
-          "papers": 2
+          "papers": 2,
+          "paperMarks": 60
         },
         {
           "name": "Edexcel A-Level English Language and Literature",
-          "papers": 3
+          "papers": 3,
+          "paperMarks": 50
         },
         {
           "name": "Edexcel A-Level English Literature",
@@ -568,66 +809,102 @@
             "Poems of the Decade",
             "Selected poetry"
           ],
-          "papers": 3
+          "papers": 3,
+          "paperMarks": 60
         }
       ],
       "history": [
         {
           "name": "Edexcel A-Level History",
           "options": [
-            "1B – England 1509–1603: Authority, Nation and Religion",
-            "1C – Britain, 1625–1701: Conflict, Revolution and Settlement",
-            "1D – Britain, c1785–c1870: Democracy, Protest and Reform",
-            "1E – Russia, 1917–1991: From Lenin to Yeltsin",
-            "1F – In Search of the American Dream: The USA, c1917–1996",
-            "1G – Germany and West Germany, 1918–1989",
-            "1H – Britain Transformed, 1918–1997"
+            "1A – The crusades, c1095–1204",
+            "1B – England, 1509–1603: authority, nation and religion",
+            "1C – Britain, 1625–1701: conflict, revolution and settlement",
+            "1D – Britain, c1785–c1870: democracy, protest and reform",
+            "1E – Russia, 1917–91: from Lenin to Yeltsin",
+            "1F – In search of the American Dream: the USA, c1917–96",
+            "1G – Germany and West Germany, 1918–89",
+            "1H – Britain transformed, 1918–97",
+            "2A.1 – Anglo-Saxon England and the Anglo-Norman Kingdom, c1053–1106",
+            "2A.2 – England and the Angevin Empire in the reign of Henry II, 1154–89",
+            "2B.1 – Luther and the German Reformation, c1515–55",
+            "2B.2 – The Dutch Revolt, c1563–1609",
+            "2C.1 – France in revolution, 1774–99",
+            "2C.2 – Russia in revolution, 1894–1924",
+            "2D.1 – The unification of Italy, c1830–70",
+            "2D.2 – The unification of Germany, c1840–71",
+            "2E.1 – Mao's China, 1949–76",
+            "2E.2 – The German Democratic Republic, 1949–90",
+            "2F.1 – India, c1914–48: the road to independence",
+            "2F.2 – South Africa, 1948–94: from apartheid state to 'rainbow nation'",
+            "2G.1 – The rise and fall of fascism in Italy, c1911–46",
+            "2G.2 – Spain, 1930–78: republicanism, Francoism and the re-establishment of democracy",
+            "2H.1 – The USA, c1920–55: boom, bust and recovery",
+            "2H.2 – The USA, 1955–92: conformity and challenge",
+            "30 – Lancastrians, Yorkists and Henry VII, 1399–1509",
+            "31 – Rebellion and disorder under the Tudors, 1485–1603",
+            "32 – The Golden Age of Spain, 1474–1598",
+            "33 – The witch craze in Britain, Europe and North America, c1580–c1750",
+            "34.1 – Industrialisation and social change in Britain, 1759–1928: forging a new society",
+            "34.2 – Poverty, public health and the state in Britain, c1780–1939",
+            "35.1 – Britain: losing and gaining an empire, 1763–1914",
+            "35.2 – The British experience of warfare, c1790–1918",
+            "36.1 – Protest, agitation and parliamentary reform in Britain, c1780–1928",
+            "36.2 – Ireland and the Union, c1774–1923",
+            "37.1 – The changing nature of warfare, 1859–1991: perception and reality",
+            "37.2 – Germany, 1871–1990: united, divided and reunited",
+            "38.1 – The making of modern Russia, 1855–1991",
+            "38.2 – The making of modern China, 1860–1997",
+            "39.1 – Civil rights and race relations in the USA, 1850–2009",
+            "39.2 – Mass media and social change in Britain, 1882–2004"
           ],
-          "papers": 2
+          "papers": 3,
+          "paperMarks": 60
         }
       ],
       "geography": [
         {
           "name": "Edexcel A-Level Geography",
-          "papers": 3
+          "papers": 3,
+          "paperMarks": 105
         }
       ],
       "economics": [
         {
           "name": "Edexcel A-Level Economics A",
-          "papers": 3
+          "papers": 3,
+          "paperMarks": 100
         },
         {
           "name": "Edexcel A-Level Economics B",
-          "papers": 3
+          "papers": 3,
+          "paperMarks": 100
         }
       ],
       "psychology": [
         {
           "name": "Edexcel A-Level Psychology",
-          "papers": 3
+          "papers": 3,
+          "paperMarks": 90
         }
       ],
       "business": [
         {
           "name": "Edexcel A-Level Business",
-          "papers": 3
-        }
-      ],
-      "computer science": [
-        {
-          "name": "Edexcel A-Level Computer Science",
-          "papers": 2
+          "papers": 3,
+          "paperMarks": 100
         }
       ],
       "english language": [
         {
           "name": "Edexcel A-Level English Language",
-          "papers": 2
+          "papers": 2,
+          "paperMarks": 60
         },
         {
           "name": "Edexcel A-Level English Language and Literature",
-          "papers": 2
+          "papers": 2,
+          "paperMarks": 50
         }
       ],
       "english literature": [
@@ -644,7 +921,8 @@
             "Poems of the Decade",
             "Selected poetry"
           ],
-          "papers": 3
+          "papers": 3,
+          "paperMarks": 60
         }
       ]
     }
@@ -658,7 +936,8 @@
             "Foundation",
             "Higher"
           ],
-          "papers": 2
+          "papers": 2,
+          "paperMarks": 90
         },
         {
           "name": "OCR GCSE Biology B (Twenty First Century Science)",
@@ -666,7 +945,8 @@
             "Foundation",
             "Higher"
           ],
-          "papers": 2
+          "papers": 2,
+          "paperMarks": 90
         }
       ],
       "chemistry": [
@@ -676,7 +956,8 @@
             "Foundation",
             "Higher"
           ],
-          "papers": 2
+          "papers": 2,
+          "paperMarks": 90
         },
         {
           "name": "OCR GCSE Chemistry B (Twenty First Century Science)",
@@ -684,7 +965,8 @@
             "Foundation",
             "Higher"
           ],
-          "papers": 2
+          "papers": 2,
+          "paperMarks": 90
         }
       ],
       "physics": [
@@ -694,7 +976,8 @@
             "Foundation",
             "Higher"
           ],
-          "papers": 2
+          "papers": 2,
+          "paperMarks": 90
         },
         {
           "name": "OCR GCSE Physics B (Twenty First Century Science)",
@@ -702,7 +985,8 @@
             "Foundation",
             "Higher"
           ],
-          "papers": 2
+          "papers": 2,
+          "paperMarks": 90
         }
       ],
       "combined science (biology)": [
@@ -712,7 +996,8 @@
             "Foundation",
             "Higher"
           ],
-          "papers": 2
+          "papers": 2,
+          "paperMarks": 60
         },
         {
           "name": "OCR GCSE Combined Science B: Twenty First Century Science (Biology)",
@@ -720,7 +1005,8 @@
             "Foundation",
             "Higher"
           ],
-          "papers": 2
+          "papers": 2,
+          "paperMarks": 95
         }
       ],
       "combined science (chemistry)": [
@@ -730,7 +1016,8 @@
             "Foundation",
             "Higher"
           ],
-          "papers": 2
+          "papers": 2,
+          "paperMarks": 60
         },
         {
           "name": "OCR GCSE Combined Science B: Twenty First Century Science (Chemistry)",
@@ -738,7 +1025,8 @@
             "Foundation",
             "Higher"
           ],
-          "papers": 2
+          "papers": 2,
+          "paperMarks": 95
         }
       ],
       "combined science (physics)": [
@@ -748,7 +1036,8 @@
             "Foundation",
             "Higher"
           ],
-          "papers": 2
+          "papers": 2,
+          "paperMarks": 60
         },
         {
           "name": "OCR GCSE Combined Science B: Twenty First Century Science (Physics)",
@@ -756,7 +1045,8 @@
             "Foundation",
             "Higher"
           ],
-          "papers": 2
+          "papers": 2,
+          "paperMarks": 95
         }
       ],
       "mathematics": [
@@ -766,13 +1056,15 @@
             "Foundation",
             "Higher"
           ],
-          "papers": 3
+          "papers": 3,
+          "paperMarks": 100
         }
       ],
       "english": [
         {
           "name": "OCR GCSE English Language",
-          "papers": 2
+          "papers": 2,
+          "paperMarks": 80
         },
         {
           "name": "OCR GCSE English Literature",
@@ -792,68 +1084,92 @@
             "Love and Relationships poetry",
             "Unseen poetry"
           ],
-          "papers": 2
+          "papers": 2,
+          "paperMarks": 80
         }
       ],
       "history": [
         {
           "name": "OCR GCSE History A (Explaining the Modern World)",
           "options": [
-            "International Relations: The Changing International Order, 1918–c2001",
-            "Depth: China, 1950–1981: The People and the State",
-            "Depth: South Africa, 1960–1994: The People and the State",
-            "Depth: The USA, 1919–1948: The People and the State",
-            "Thematic: Migration to Britain, c1000–c2010",
-            "Thematic: Power – Monarchy and Democracy in Britain, c1000–2014",
-            "Thematic: War and British Society, c790–c2010"
+            "International Relations: the changing international order 1918–1975",
+            "China 1950–1981: The People and the State",
+            "Germany 1925–1955: The People and the State",
+            "South Africa 1960–1994: The People and the State",
+            "The USA 1919–1948: The People and the State",
+            "The USA 1945–1974: The People and the State",
+            "Migration to Britain c.1000 to c.2010",
+            "Power: Monarchy and Democracy in Britain c.1000 to 2014",
+            "War and British Society c.790 to c.2010",
+            "The Impact of Empire on Britain 1688–c.1730",
+            "The English Reformation c.1520–c.1550",
+            "Personal Rule to Restoration 1629–1660",
+            "Urban Environments: Patterns of Migration",
+            "Castles: Form and Function c.1000–1750"
           ],
-          "papers": 2
+          "papers": 3,
+          "paperMarks": 105
         },
         {
           "name": "OCR GCSE History B (Schools History Project)",
           "options": [
-            "Thematic: The People's Health, c1250–present",
-            "Thematic: Crime and Punishment, c1250–present",
-            "Depth: The Norman Conquest, 1065–1087",
-            "Depth: The Elizabethans, 1580–1603",
-            "Depth: Britain in Peace and War, 1900–1918"
+            "The People's Health, c.1250 to present",
+            "Crime and Punishment, c.1250 to present",
+            "Migrants to Britain, c.1250 to present",
+            "The Norman Conquest, 1065–1087",
+            "The Elizabethans, 1580–1603",
+            "Britain in Peace and War, 1900–1918",
+            "History Around Us",
+            "Viking Expansion, c.750–c.1050",
+            "The Mughal Empire, 1526–1707",
+            "The Making of America, 1789–1900",
+            "The First Crusade, c.1070–1100",
+            "Aztecs and the Spanish Conquest, 1519–1535",
+            "Living under Nazi Rule, 1933–1945"
           ],
-          "papers": 2
+          "papers": 3,
+          "paperMarks": 80
         }
       ],
       "geography": [
         {
           "name": "OCR GCSE Geography A",
-          "papers": 3
+          "papers": 3,
+          "paperMarks": 80
         },
         {
           "name": "OCR GCSE Geography B",
-          "papers": 3
+          "papers": 3,
+          "paperMarks": 70
         }
       ],
       "economics": [],
       "psychology": [
         {
           "name": "OCR GCSE Psychology",
-          "papers": 2
+          "papers": 2,
+          "paperMarks": 90
         }
       ],
       "business": [
         {
           "name": "OCR GCSE Business",
-          "papers": 2
+          "papers": 2,
+          "paperMarks": 80
         }
       ],
       "computer science": [
         {
           "name": "OCR GCSE Computer Science",
-          "papers": 2
+          "papers": 2,
+          "paperMarks": 80
         }
       ],
       "english language": [
         {
           "name": "OCR GCSE English Language",
-          "papers": 2
+          "papers": 2,
+          "paperMarks": 80
         }
       ],
       "english literature": [
@@ -875,7 +1191,8 @@
             "Love and Relationships poetry",
             "Unseen poetry"
           ],
-          "papers": 2
+          "papers": 2,
+          "paperMarks": 80
         }
       ]
     },
@@ -883,111 +1200,196 @@
       "biology": [
         {
           "name": "OCR A-Level Biology A",
-          "papers": 3
+          "papers": 3,
+          "paperMarks": 100
         },
         {
           "name": "OCR A-Level Biology B (Advancing Biology)",
-          "papers": 3
+          "papers": 3,
+          "paperMarks": 110
         }
       ],
       "chemistry": [
         {
           "name": "OCR A-Level Chemistry A",
-          "papers": 3
+          "papers": 3,
+          "paperMarks": 100
         },
         {
           "name": "OCR A-Level Chemistry B (Salters)",
-          "papers": 3
+          "papers": 3,
+          "paperMarks": 110
         }
       ],
       "physics": [
         {
           "name": "OCR A-Level Physics A",
-          "papers": 3
+          "papers": 3,
+          "paperMarks": 100
         },
         {
           "name": "OCR A-Level Physics B (Advancing Physics)",
-          "papers": 3
+          "papers": 3,
+          "paperMarks": 110
         }
       ],
       "mathematics": [
         {
           "name": "OCR A-Level Mathematics A",
-          "papers": 3
+          "papers": 3,
+          "paperMarks": 100
         },
         {
           "name": "OCR A-Level Mathematics B (MEI)",
-          "papers": 3
+          "papers": 3,
+          "paperMarks": 100
         }
       ],
       "english": [
         {
           "name": "OCR A-Level English Language",
-          "papers": 3
+          "papers": 3,
+          "paperMarks": 80
         },
         {
           "name": "OCR A-Level English Literature",
           "options": [
             "Hamlet",
+            "King Lear",
+            "Othello",
+            "Richard III",
+            "The Taming of the Shrew",
             "The Tempest",
+            "Edward II",
             "The Duchess of Malfi",
+            "She Stoops to Conquer",
             "A Doll's House",
+            "An Ideal Husband",
+            "Chaucer: The Merchant's Prologue and Tale",
+            "Milton: Paradise Lost Books 9 and 10",
+            "Coleridge: Selected Poems",
+            "Tennyson: Maud",
+            "Christina Rossetti poetry",
+            "American Literature 1880–1940",
+            "The Gothic",
+            "Dystopia",
+            "Women in Literature",
+            "The Immigrant Experience",
             "The Great Gatsby",
             "The Handmaid's Tale",
-            "Christina Rossetti poetry",
             "The Bloody Chamber"
           ],
-          "papers": 2
+          "papers": 2,
+          "paperMarks": 60
         }
       ],
       "history": [
         {
           "name": "OCR A-Level History",
           "options": [
-            "Y101 – Alfred and the Making of England, 871–1016",
-            "Y105 – England 1455–1509: Lancastrians, Yorkists and Henry VII",
-            "Y106 – England 1485–1558: The Early Tudors",
-            "Y107 – England 1547–1603: The Later Tudors",
+            "Y101 – Alfred and the Making of England 871–1016",
+            "Y102 – Anglo-Saxon England and the Norman Conquest 1035–1107",
+            "Y103 – England 1199–1272",
+            "Y104 – England 1377–1455",
+            "Y105 – England 1445–1509: Lancastrians, Yorkists and Henry VII",
+            "Y106 – England 1485–1558: the Early Tudors",
+            "Y107 – England 1547–1603: the Later Tudors",
+            "Y108 – The Early Stuarts and the Origins of the Civil War 1603–1660",
+            "Y109 – The Making of Georgian Britain 1678–c.1760",
+            "Y110 – From Pitt to Peel: Britain 1783–1853",
+            "Y111 – Liberals, Conservatives and the Rise of Labour 1846–1918",
             "Y112 – Britain 1900–1951",
-            "Y113 – Britain c1930–1997"
+            "Y113 – Britain 1930–1997",
+            "Y201 – The Rise of Islam c.550–750",
+            "Y202 – Charlemagne 768–814",
+            "Y203 – The Crusades and the Crusader States 1095–1192",
+            "Y204 – Genghis Khan and the Explosion from the Steppes c.1167–1405",
+            "Y205 – Exploration, Encounters and Empire 1445–1570",
+            "Y206 – Spain 1469–1556",
+            "Y207 – The German Reformation and the rule of Charles V 1500–1559",
+            "Y208 – Philip II 1556–1598",
+            "Y209 – African Kingdoms c.1400–c.1800: four case studies",
+            "Y210 – Russia 1645–1741",
+            "Y211 – The Rise and Decline of the Mughal Empire in India 1526–1739",
+            "Y212 – The American Revolution 1740–1796",
+            "Y213 – The French Revolution and the rule of Napoleon 1774–1815",
+            "Y214 – France 1814–1870",
+            "Y215 – Italy and Unification 1789–1896",
+            "Y216 – The USA in the 19th Century: Westward expansion and Civil War 1803–c.1890",
+            "Y217 – Japan 1853–1937",
+            "Y218 – International Relations 1890–1941",
+            "Y219 – Russia 1894–1941",
+            "Y220 – Italy 1896–1943",
+            "Y221 – Democracy and Dictatorships in Germany 1919–1963",
+            "Y222 – The Cold War in Asia 1945–1993",
+            "Y223 – The Cold War in Europe 1941–1995",
+            "Y224 – Apartheid and Reconciliation: South African Politics 1948–1999",
+            "Y301 – The Early Anglo-Saxons c.400–800",
+            "Y302 – The Viking Age c.790–1066",
+            "Y303 – English Government and the Church 1066–1216",
+            "Y304 – The Church and Medieval Heresy c.1100–1437",
+            "Y305 – The Renaissance c.1400–c.1600",
+            "Y306 – Rebellion and Disorder under the Tudors 1485–1603",
+            "Y307 – Tudor Foreign Policy 1485–1603",
+            "Y308 – The Catholic Reformation 1492–1610",
+            "Y309 – The Ascendancy of the Ottoman Empire 1453–1606",
+            "Y310 – The Development of the Nation State: France 1498–1610",
+            "Y311 – The Origins and Growth of the British Empire 1558–1783",
+            "Y312 – Popular Culture and the Witchcraze of the 16th and 17th Centuries",
+            "Y313 – The Ascendancy of France 1610–1715",
+            "Y314 – The Challenge of German Nationalism 1789–1919",
+            "Y315 – The Changing Nature of Warfare 1792–1945",
+            "Y316 – Britain and Ireland 1791–1921",
+            "Y317 – China and its Rulers 1839–1989",
+            "Y318 – Russia and its Rulers 1855–1964",
+            "Y319 – Civil Rights in the USA 1865–1992",
+            "Y320 – From Colonialism to Independence: The British Empire 1857–1965",
+            "Y321 – The Middle East 1908–2011: Ottomans to Arab Spring"
           ],
-          "papers": 2
+          "papers": 3,
+          "paperMarks": 80
         }
       ],
       "geography": [
         {
           "name": "OCR A-Level Geography",
-          "papers": 3
+          "papers": 3,
+          "paperMarks": 108
         }
       ],
       "economics": [
         {
           "name": "OCR A-Level Economics",
-          "papers": 3
+          "papers": 3,
+          "paperMarks": 80
         }
       ],
       "psychology": [
         {
           "name": "OCR A-Level Psychology",
-          "papers": 3
+          "papers": 3,
+          "paperMarks": 105
         }
       ],
       "business": [
         {
           "name": "OCR A-Level Business",
-          "papers": 3
+          "papers": 3,
+          "paperMarks": 80
         }
       ],
       "computer science": [
         {
           "name": "OCR A-Level Computer Science",
-          "papers": 2
+          "papers": 2,
+          "paperMarks": 140
         }
       ],
       "english language": [
         {
           "name": "OCR A-Level English Language",
-          "papers": 3
+          "papers": 3,
+          "paperMarks": 80
         }
       ],
       "english literature": [
@@ -995,15 +1397,32 @@
           "name": "OCR A-Level English Literature",
           "options": [
             "Hamlet",
+            "King Lear",
+            "Othello",
+            "Richard III",
+            "The Taming of the Shrew",
             "The Tempest",
+            "Edward II",
             "The Duchess of Malfi",
+            "She Stoops to Conquer",
             "A Doll's House",
+            "An Ideal Husband",
+            "Chaucer: The Merchant's Prologue and Tale",
+            "Milton: Paradise Lost Books 9 and 10",
+            "Coleridge: Selected Poems",
+            "Tennyson: Maud",
+            "Christina Rossetti poetry",
+            "American Literature 1880–1940",
+            "The Gothic",
+            "Dystopia",
+            "Women in Literature",
+            "The Immigrant Experience",
             "The Great Gatsby",
             "The Handmaid's Tale",
-            "Christina Rossetti poetry",
             "The Bloody Chamber"
           ],
-          "papers": 2
+          "papers": 2,
+          "paperMarks": 60
         }
       ]
     }

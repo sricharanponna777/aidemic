@@ -8,6 +8,8 @@ import {
   type UserSubject,
 } from '@/lib/ai/subjectConfig';
 import { isUkQualification } from '@/lib/ai/qualifications';
+import { ALL_BOARD_TOPICS } from '@/lib/curriculum/boardTopics';
+import { ADDED_TOPICS } from '@/lib/curriculum/addedTopics';
 
 const unique = (values: string[]) => Array.from(new Set(values.filter(Boolean)));
 
@@ -422,53 +424,7 @@ const TOPIC_OVERRIDES: Record<string, string[]> = {
     'Geographical skills',
     'Fieldwork',
   ],
-  'Edexcel GCSE Geography A': [
-    'The changing landscapes of the UK',
-    'Coastal landscapes and processes',
-    'River landscapes and processes',
-    'Weather hazards and climate change',
-    'Ecosystems, biodiversity and management',
-    'Changing cities',
-    'Global development',
-    'Resource management',
-    'Geographical investigations',
-    'Geographical skills',
-  ],
-  'Edexcel GCSE Geography B': [
-    'Hazardous Earth',
-    'Development dynamics',
-    'Challenges of an urbanising world',
-    'The UK physical environment',
-    'The UK human environment',
-    'People and environment issues',
-    'Forests under threat',
-    'Consuming energy resources',
-    'Geographical investigations',
-    'Geographical skills',
-  ],
-  'OCR GCSE Geography A': [
-    'Landscapes of the UK',
-    'People of the UK',
-    'Environmental threats to our planet',
-    'Natural hazards',
-    'Climate change',
-    'Ecosystems',
-    'Resource reliance',
-    'Fieldwork',
-    'Geographical skills',
-  ],
-  'OCR GCSE Geography B': [
-    'Global hazards',
-    'Changing climate',
-    'Distinctive landscapes',
-    'Sustaining ecosystems',
-    'Urban futures',
-    'Dynamic development',
-    'UK in the 21st century',
-    'Resource reliance',
-    'Fieldwork',
-    'Geographical skills',
-  ],
+  // Edexcel and OCR Geography's lists live in src/lib/curriculum/boardTopics.ts.
 };
 
 /** Gated to UK qualifications: the branch this unlocks is the AQA/Edexcel/OCR poetry-cluster
@@ -509,7 +465,12 @@ export const getMajorTopicsForSubject = (
     }
     return creationOption ? unique(ENGLISH_LITERATURE_TEXT_FOCUSES) : unique([...specTopics, ...baseTopics]);
   }
-  const optionTopics = rawOptionTopics;
+  // Options the first seed left out (migration 20261222100000), which the topics table now holds.
+  const optionTopics = [...rawOptionTopics, ...(specName ? ADDED_TOPICS[specName] ?? [] : [])];
+  // A board's own list replaces the subject's AQA-shaped base list rather than joining it:
+  // the topics table holds exactly these for the course, so validation must agree with it.
+  const boardTopics = specName ? ALL_BOARD_TOPICS[specName] : undefined;
+  if (boardTopics) return unique([...boardTopics, ...optionTopics]);
 
   return unique([...specTopics, ...optionTopics, ...baseTopics]);
 };

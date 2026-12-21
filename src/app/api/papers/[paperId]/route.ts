@@ -58,6 +58,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ pape
       status: paper.status,
       attemptId: paper.attempt_id,
       createdAt: paper.created_at,
+      mockId: paper.timed_mock_id,
+      durationMinutes: paper.duration_minutes,
       questions: toStudentSafePaperQuestions((paper.questions_payload ?? []) as PaperQuestion[]),
       // The question count is not optional here. Without it coerceTranscript
       // densifies only as far as the highest index the model actually returned,
