@@ -55,14 +55,15 @@ function ParentShell({ children }: { children: React.ReactNode }) {
     setIsLinking(true);
     setLinkError('');
     setRequestSent(null);
-    const { error, studentName } = await linkChild(identifier);
+    const { error } = await linkChild(identifier);
     setIsLinking(false);
     if (error) {
       setLinkError(error);
       return;
     }
     setIdentifier('');
-    setRequestSent(studentName || 'Your child');
+    // What the parent typed: the request returns no student details until it is accepted.
+    setRequestSent(identifier.trim());
   };
 
   if (isLoading || loading) {

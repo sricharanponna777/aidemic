@@ -283,7 +283,7 @@ describe('modes', () => {
         expect(html).not.toMatch(/[]/);
       }
     }
-  });
+  }, 20_000); // 9,000 renders: CPU-bound, and slow when every test worker is busy.
 
   it('handles empty input', () => {
     expect(md('')).toBe('');

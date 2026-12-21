@@ -103,6 +103,7 @@ export default function AIFlashcardsPage() {
   const [cardStyle, setCardStyle] = useState<CardStyle>('balanced');
   const [prompt, setPrompt] = useState(defaultPrompt);
   const [cardCount, setCardCount] = useState(12);
+  const [cardCountDraft, setCardCountDraft] = useState<string | null>(null);
   const [status, setStatus] = useState<{ tone: StatusTone; text: string } | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
   const { subjects: userSubjects, isLoading: subjectsLoading, error: subjectsError } = useUserSubjects();
@@ -493,8 +494,18 @@ export default function AIFlashcardsPage() {
                 type="number"
                 min={MIN_CARDS}
                 max={MAX_CARDS}
-                value={safeCardCount}
-                onChange={(event) => setCardCount(Number(event.target.value))}
+                // What is typed is shown as typed and clamped on blur: clamping every keystroke
+                // turned the "2" of "20" into 6, so most counts could not be typed at all.
+                value={cardCountDraft ?? safeCardCount}
+                onChange={(event) => {
+                  setCardCountDraft(event.target.value);
+                  const typed = Number(event.target.value);
+                  if (Number.isInteger(typed) && typed >= MIN_CARDS && typed <= MAX_CARDS) setCardCount(typed);
+                }}
+                onBlur={() => {
+                  if (cardCountDraft !== null) setCardCount(clampCardCount(Number(cardCountDraft)));
+                  setCardCountDraft(null);
+                }}
                 className={fieldStyles('w-24 font-mono')}
               />
             </div>

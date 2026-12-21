@@ -6,7 +6,6 @@ import {
   ArrowRight,
   Pencil,
   Trash2,
-  ArrowRightLeft,
   BookOpen,
   Check,
   Clock,
@@ -38,7 +37,7 @@ import {
   type Topic,
   type Summary,
 } from '@/lib/mocks/model';
-import { Syllabus, Transfer } from './Syllabus';
+import { Syllabus } from './Syllabus';
 import { MockPapers } from './MockPapers';
 import { Sitting, Results } from './Sitting';
 import { readMock, request, message, send } from './client';
@@ -51,7 +50,6 @@ export default function MocksPage() {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [topics, setTopics] = useState<Topic[]>([]);
   const [active, setActive] = useState('');
-  const [transfer, setTransfer] = useState(false);
   const [busy, setBusy] = useState('Loading mocks…');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -117,7 +115,6 @@ export default function MocksPage() {
           setView('papers');
         }
         setActive((live ?? mock.papers[0]).id);
-        setTransfer(false);
       } catch (e) {
         setError(message(e));
       } finally {
@@ -172,7 +169,6 @@ export default function MocksPage() {
       setSaved(null);
       setActive(papers[0].id);
       setTopics(syllabus);
-      setTransfer(false);
       setView('edit');
       window.history.replaceState(null, '', window.location.pathname);
     } catch (e) {
@@ -231,7 +227,6 @@ export default function MocksPage() {
     if (dirty && !window.confirm('Discard your unsaved changes?')) return;
     setDraft(null);
     setSaved(null);
-    setTransfer(false);
     setView('list');
     void loadList();
     setError('');
@@ -241,7 +236,6 @@ export default function MocksPage() {
   function replace(papers: Paper[], id: string) {
     setDraft({ ...draft!, papers });
     setActive(id);
-    setTransfer(false);
     setNotice('');
     setError('');
   }
@@ -495,29 +489,27 @@ export default function MocksPage() {
             Saving these changes clears the current paper preview. Previous scores stay in your practice history.
           </p>
         )}
-        {!transfer && (
-          <div className="space-y-2 border-t border-subtle pt-3">
-            <Button
-              className="w-full"
-              variant={current ? 'secondary' : 'primary'}
-              disabled={!canGenerate || !!busy}
-              onClick={() => perform('generate')}
-            >
-              {busy.startsWith('Generating')
-                ? 'Generating…'
-                : current
-                  ? 'Generate fresh questions'
-                  : 'Generate paper'}
-            </Button>
-          </div>
-        )}
+        <div className="space-y-2 border-t border-subtle pt-3">
+          <Button
+            className="w-full"
+            variant={current ? 'secondary' : 'primary'}
+            disabled={!canGenerate || !!busy}
+            onClick={() => perform('generate')}
+          >
+            {busy.startsWith('Generating')
+              ? 'Generating…'
+              : current
+                ? 'Generate fresh questions'
+                : 'Generate paper'}
+          </Button>
+        </div>
       </Panel>
       <PanelHeading icon={BookOpen}>All papers</PanelHeading>
       {draft.papers.map((p) => (
         <button
           type="button"
           key={p.id}
-          disabled={!!busy || transfer}
+          disabled={!!busy}
           onClick={() => {
             setActive(p.id);
             setNotice('');
@@ -543,7 +535,7 @@ export default function MocksPage() {
             <Button disabled={!!busy} variant="secondary" onClick={leave}>
               All mocks
             </Button>
-            <Button disabled={!valid || !!busy || transfer || !dirty} onClick={() => perform('save')}>
+            <Button disabled={!valid || !!busy || !dirty} onClick={() => perform('save')}>
               <Check className="size-4" />
               {dirty ? 'Save mock' : 'Saved'}
             </Button>
@@ -573,7 +565,6 @@ export default function MocksPage() {
                 variant={active === p.id ? 'primary' : 'secondary'}
                 size="sm"
                 className="max-w-full break-all"
-                disabled={transfer}
                 onClick={() => {
                   setActive(p.id);
                   setNotice('');
@@ -585,7 +576,7 @@ export default function MocksPage() {
             <Button
               variant="ghost"
               size="sm"
-              disabled={draft.papers.length >= 12 || transfer}
+              disabled={draft.papers.length >= 12}
               onClick={() => {
                 let n = draft.papers.length + 1;
                 while (draft.papers.some((p) => p.name === 'Paper ' + n)) n++;
@@ -597,84 +588,66 @@ export default function MocksPage() {
               Add paper
             </Button>
           </div>
-          {transfer ? (
-            <Transfer
-              papers={draft.papers}
-              paper={paper}
-              topics={topics}
-              close={() => setTransfer(false)}
-              apply={replace}
-            />
-          ) : (
-            <>
-              <div className="grid grid-cols-2 gap-3 text-sm font-medium sm:grid-cols-[minmax(0,1fr)_7rem_7rem]">
-                <label className="col-span-2 sm:col-span-1">
-                  Paper name
-                  <input
-                    maxLength={80}
-                    className={fieldStyles('mt-1')}
-                    value={paper.name}
-                    onChange={(e) => edit({ name: e.target.value })}
-                  />
-                </label>
-                <label>
-                  Duration
-                  <select
-                    value={paper.minutes}
-                    className={fieldStyles('mt-1')}
-                    onChange={(e) => edit({ minutes: Number(e.target.value) })}
-                  >
-                    {durations.map((n) => (
-                      <option key={n} value={n}>
-                        {n} min
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  Total marks
-                  <input
-                    type="number"
-                    inputMode="numeric"
-                    min={1}
-                    max={MAX_TOTAL}
-                    step={1}
-                    required
-                    disabled={fixed !== null}
-                    value={paper.totalMarks || ''}
-                    aria-invalid={!validMarks(paper.totalMarks)}
-                    className={fieldStyles('mt-1')}
-                    onChange={(e) => edit({ totalMarks: Number(e.target.value) })}
-                  />
-                </label>
-              </div>
-              {invalidPaper ? (
-                <p role="alert" className="text-sm text-danger">
-                  Enter a whole number from 1 to {MAX_TOTAL} for {invalidPaper.name || 'this paper'}.
-                </p>
-              ) : (
-                fixed === null && (
-                  <p className="text-sm text-content-muted">
-                    The number of questions adjusts to your marks and syllabus.
-                  </p>
-                )
-              )}
-              {draft.papers.length > 1 && (
-                <Button variant="subtle" size="sm" onClick={() => setTransfer(true)}>
-                  <ArrowRightLeft className="size-4" />
-                  Move, merge or remove paper
-                </Button>
-              )}
-              <Syllabus
-                key={active}
-                topics={topics}
-                papers={draft.papers}
-                paper={paper}
-                fixed={fixed !== null}
-                onChange={(selected) => edit({ selected })}
+          <div className="grid grid-cols-2 gap-3 text-sm font-medium sm:grid-cols-[minmax(0,1fr)_7rem_7rem]">
+            <label className="col-span-2 sm:col-span-1">
+              Paper name
+              <input
+                maxLength={80}
+                className={fieldStyles('mt-1')}
+                value={paper.name}
+                onChange={(e) => edit({ name: e.target.value })}
               />
-            </>
+            </label>
+            <label>
+              Duration
+              <select
+                value={paper.minutes}
+                className={fieldStyles('mt-1')}
+                onChange={(e) => edit({ minutes: Number(e.target.value) })}
+              >
+                {durations.map((n) => (
+                  <option key={n} value={n}>
+                    {n} min
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Total marks
+              <input
+                type="number"
+                inputMode="numeric"
+                min={1}
+                max={MAX_TOTAL}
+                step={1}
+                required
+                disabled={fixed !== null}
+                value={paper.totalMarks || ''}
+                aria-invalid={!validMarks(paper.totalMarks)}
+                className={fieldStyles('mt-1')}
+                onChange={(e) => edit({ totalMarks: Number(e.target.value) })}
+              />
+            </label>
+          </div>
+          {invalidPaper ? (
+            <p role="alert" className="text-sm text-danger">
+              Enter a whole number from 1 to {MAX_TOTAL} for {invalidPaper.name || 'this paper'}.
+            </p>
+          ) : (
+            fixed === null && (
+              <p className="text-sm text-content-muted">
+                The number of questions adjusts to your marks and syllabus.
+              </p>
+            )
           )}
+          <Syllabus
+            key={active}
+            topics={topics}
+            papers={draft.papers}
+            paper={paper}
+            fixed={fixed !== null}
+            onChange={(selected) => edit({ selected })}
+          />
         </fieldset>
       </WorkspaceBody>
     </Workspace>

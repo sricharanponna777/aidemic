@@ -489,7 +489,20 @@ export default function AIQuestionsPage() {
     await applyGenerationResult(settled.result, pending);
   };
 
+  // Single flight. isGenerating is only set after an awaited cache-key hash, so a
+  // double-click started two generations -- and on the cached path in paper mode, two papers.
+  const generatingRef = useRef(false);
   const handleGenerate = async () => {
+    if (generatingRef.current) return;
+    generatingRef.current = true;
+    try {
+      await generateOnce();
+    } finally {
+      generatingRef.current = false;
+    }
+  };
+
+  const generateOnce = async () => {
     if (!selectedSubject) {
       setStatus({ tone: 'error', text: 'Choose one of your saved subjects before generating questions.' });
       return;
@@ -667,7 +680,20 @@ export default function AIQuestionsPage() {
     });
   };
 
+  // Single flight: the mock's deadline auto-submit and a last-second click on Mark could both
+  // start, marking the attempt twice -- two model calls and two attempt rows.
+  const markingRef = useRef(false);
   const handleMarkAnswers = async () => {
+    if (markingRef.current) return;
+    markingRef.current = true;
+    try {
+      await markOnce();
+    } finally {
+      markingRef.current = false;
+    }
+  };
+
+  const markOnce = async () => {
     if (!inPractice) return;
     if (answeredCount === 0) {
       setStatus({ tone: 'error', text: 'Write at least one answer before marking the attempt.' });
@@ -969,8 +995,9 @@ export default function AIQuestionsPage() {
           <Panel>
             <PanelHeading as="h3">Weakness analysis</PanelHeading>
             <ul className="mt-3 space-y-2 text-[13px] text-content-muted">
-              {report.weaknessAnalysis.map((item) => (
-                <li key={item} className="flex gap-2">
+              {/* Keyed by position too: the model can repeat a line, and React drops a repeated key. */}
+              {report.weaknessAnalysis.map((item, index) => (
+                <li key={`${index}:${item}`} className="flex gap-2">
                   <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-danger" />
                   <span>{item}</span>
                 </li>
@@ -985,8 +1012,8 @@ export default function AIQuestionsPage() {
           <Panel>
             <PanelHeading as="h3">Grade upgrade advice</PanelHeading>
             <ul className="mt-3 space-y-2 text-[13px] text-content-muted">
-              {report.gradeBoostAdvice.map((item) => (
-                <li key={item} className="flex gap-2">
+              {report.gradeBoostAdvice.map((item, index) => (
+                <li key={`${index}:${item}`} className="flex gap-2">
                   <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-success" />
                   <span>{item}</span>
                 </li>

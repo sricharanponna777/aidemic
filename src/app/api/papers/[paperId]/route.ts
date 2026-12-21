@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase-server';
+import { getSessionUser } from '@/lib/sessionUser';
 import { createAdminClient } from '@/lib/supabase-admin';
 import { toStudentSafePaperQuestions } from '@/lib/papers/studentSafePaper';
 import { coerceTranscript } from '@/lib/papers/transcript';
@@ -21,7 +22,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ pape
 
   try {
     const supabase = await createClient();
-    const { data: authData, error: authError } = await supabase.auth.getUser();
+    const { data: authData, error: authError } = await getSessionUser(supabase);
     if (authError || !authData.user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
     const admin = createAdminClient();
@@ -82,7 +83,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ p
 
   try {
     const supabase = await createClient();
-    const { data: authData, error: authError } = await supabase.auth.getUser();
+    const { data: authData, error: authError } = await getSessionUser(supabase);
     if (authError || !authData.user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
     const admin = createAdminClient();

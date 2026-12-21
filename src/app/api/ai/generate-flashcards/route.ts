@@ -1,11 +1,13 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase-server';
+import { getSessionUser } from '@/lib/sessionUser';
 import { buildAIHeaders, getAIConfig, getMissingHostedKeyError } from '@/lib/ai/config';
-import { AI_DAILY_LIMITS, checkAiRateLimit } from '@/lib/ai/rateLimit';
+import { checkAiRateLimit } from '@/lib/ai/rateLimit';
+import { readJsonObject } from '@/lib/requestBody';
 import { extractFromResponsesBody, extractJsonWithCoercer, tryExtractWithCoercer, type OpenAIResponseBody, type ChatCompletionsResponseBody } from '@/lib/ai/json';
 import { getMajorTopicsForQualification, getQualificationTopicError } from '@/lib/ai/majorTopics';
 import { normalizeMathNotation } from '@/lib/ai/math';
-import { isDataAnalysisObjective, MAX_AI_ERROR_TEXT, safe, txt } from '@/lib/ai/text';
+import { isDataAnalysisObjective, safe, txt } from '@/lib/ai/text';
 import { getTopicRelevanceError } from '@/lib/ai/topicRelevance';
 import { resolveTier, tierRules } from '@/lib/ai/courseContext';
 import {
@@ -55,6 +57,8 @@ const MAX_CARDS = 40;
 const MAX_GENERATION_ROUNDS = 4;
 /** Top-up rounds over-ask slightly, since surplus is trimmed but a shortfall costs another round. */
 const TOP_UP_BUFFER = 2;
+
+const deckNameTaken = (name: string) => `You already have a deck called “${name}”. Choose another name.`;
 
 const SCHEMA = {
   type: 'object',
@@ -184,6 +188,8 @@ const resolveCardSubtopics = async (
 };
 
 const normalizeCard = (item: FlashcardItem, subject: SupportedSubject | null): FlashcardItem | null => {
+  // The model's array can hold a null or a bare string outside strict schema mode.
+  if (!item || typeof item !== 'object') return null;
   const front = normalizeMathNotation(safe(item.front || ''), subject);
   const back = normalizeMathNotation(safe(item.back || ''), subject);
   const card = {
@@ -759,16 +765,14 @@ The final response must be a complete, valid, specification-aligned JSON object 
 export async function POST(request: Request) {
   try {
     const supabase = await createClient();
-    const { data: authData, error: authError } = await supabase.auth.getUser();
+    const { data: authData, error: authError } = await getSessionUser(supabase);
     if (authError || !authData.user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const { allowed } = await checkAiRateLimit(supabase, AI_DAILY_LIMITS.generateFlashcards);
-    if (!allowed) return NextResponse.json({ error: 'Daily AI usage limit reached. Try again tomorrow.' }, { status: 429 });
-
-    const rawBody = (await request.json()) as FlashcardPayload;
-    const payload = normalizePayload(rawBody);
+    const read = await readJsonObject(request);
+    if (read.error) return read.error;
+    const payload = normalizePayload(read.body as FlashcardPayload);
 
     if (!payload.subject) {
       return NextResponse.json({ error: `Subject must be one of: ${SUPPORTED_SUBJECTS.join(', ')}.` }, { status: 400 });
@@ -805,6 +809,21 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'A detailed prompt is required.' }, { status: 400 });
     }
 
+    // Deck names are unique per user (deck_name_per_user). A taken name used to surface
+    // as a 500 "Failed to create deck." only after the cards had been generated and paid for.
+    if (payload.name) {
+      const { data: taken } = await supabase
+        .from('flashcard_decks')
+        .select('id')
+        .eq('user_id', authData.user.id)
+        .eq('name', payload.name)
+        .maybeSingle();
+      if (taken) return NextResponse.json({ error: deckNameTaken(payload.name) }, { status: 409 });
+    }
+
+    const { allowed } = await checkAiRateLimit(supabase, 'generateFlashcards');
+    if (!allowed) return NextResponse.json({ error: 'Daily AI usage limit reached. Try again tomorrow.' }, { status: 429 });
+
     const config = getAIConfig();
     const missingKeyError = getMissingHostedKeyError(config);
     if (missingKeyError) {
@@ -816,6 +835,9 @@ export async function POST(request: Request) {
     let aiDeckName: string | undefined;
     let lastError: unknown = null;
 
+    // One request per round. Splitting the first round into parts was tried and measured on
+    // the production model: a 12-card reply is short, so its fixed time per request (it thinks
+    // first) dominates, and parts gained nothing while doubling the prompt cost.
     for (let round = 0; round < MAX_GENERATION_ROUNDS && uniqueCards.length < payload.cardCount; round++) {
       const needed = payload.cardCount - uniqueCards.length;
       let aiResult: Awaited<ReturnType<typeof aiGenerate>>;
@@ -856,23 +878,36 @@ export async function POST(request: Request) {
     // Use AI-generated deck name if no name provided, or fallback to a default
     const deckName = payload.name || aiDeckName || `${payload.topic || 'AI Generated'} Flashcards`;
 
-    const { data: deckData, error: deckError } = await supabase
-      .from('flashcard_decks')
-      .insert([
-        {
-          user_id: authData.user.id,
-          name: txt(deckName, 120),
-          description: payload.description || null,
-          card_count: uniqueCards.length,
-          ai_generated: true,
-          ai_prompt: payload.prompt,
-        },
-      ])
-      .select()
-      .single();
+    const insertDeck = (name: string) =>
+      supabase
+        .from('flashcard_decks')
+        .insert([
+          {
+            user_id: authData.user.id,
+            name,
+            description: payload.description || null,
+            card_count: uniqueCards.length,
+            ai_generated: true,
+            ai_prompt: payload.prompt,
+          },
+        ])
+        .select()
+        .single();
+
+    // A name the model chose can match an existing deck too: number it rather than lose the
+    // cards. A name the student chose was checked above; a clash now is a second tab racing.
+    const baseName = payload.name || txt(deckName, 112); // room for " (5)" within the 120 cap
+    let { data: deckData, error: deckError } = await insertDeck(baseName);
+    for (let n = 2; deckError?.code === '23505' && !payload.name && n <= 5; n++) {
+      ({ data: deckData, error: deckError } = await insertDeck(`${baseName} (${n})`));
+    }
+    if (deckError?.code === '23505') {
+      return NextResponse.json({ error: deckNameTaken(baseName) }, { status: 409 });
+    }
 
     if (deckError || !deckData) {
-      return NextResponse.json({ error: deckError?.message || 'Failed to create deck.' }, { status: 500 });
+      console.error('[generate-flashcards] deck insert failed', deckError);
+      return NextResponse.json({ error: 'Failed to create deck.' }, { status: 500 });
     }
 
     const now = new Date();
@@ -899,9 +934,12 @@ export async function POST(request: Request) {
       consecutive_correct: 0,
     }));
 
-    const { error: cardsError } = await supabase.from('flashcards').insert(cardsToInsert);
+    const { data: insertedCards, error: cardsError } = await supabase.from('flashcards').insert(cardsToInsert).select('id, front, back');
     if (cardsError) {
-      return NextResponse.json({ error: cardsError.message || 'Failed to save flashcards.' }, { status: 500 });
+      console.error('[generate-flashcards] card insert failed', cardsError);
+      // A deck with no cards is useless and would sit in the student's list as "0 cards".
+      await supabase.from('flashcard_decks').delete().eq('id', deckData.id);
+      return NextResponse.json({ error: 'Failed to save flashcards.' }, { status: 500 });
     }
 
     // Create tags and tag mappings
@@ -927,26 +965,21 @@ export async function POST(request: Request) {
         console.error('Failed to create tags:', tagsError);
         // Don't fail the request, just log the error
       } else if (createdTags) {
-        // Create tag mappings for each flashcard
+        // Create tag mappings for each flashcard. Cards are matched to their new ids by
+        // front and back, which are unique within the deck: every card of one insert shares
+        // the same created_at, so ordering by it paired tags with arbitrary cards.
         const tagMappings: Array<{ flashcard_id: string; tag_id: string }> = [];
-
-        // Get the inserted flashcards to map them to tags
-        const { data: insertedCards } = await supabase
-          .from('flashcards')
-          .select('id, front, back')
-          .eq('deck_id', deckData.id)
-          .order('created_at', { ascending: false })
-          .limit(uniqueCards.length);
+        const idByCard = new Map((insertedCards ?? []).map((row) => [`${row.front}\u0000${row.back}`, row.id as string]));
 
         if (insertedCards) {
-          uniqueCards.forEach((card, index) => {
-            const insertedCard = insertedCards[uniqueCards.length - 1 - index]; // Reverse order due to DESC
-            if (insertedCard && card.tags) {
+          uniqueCards.forEach((card) => {
+            const flashcardId = idByCard.get(`${card.front}\u0000${card.back}`);
+            if (flashcardId && card.tags) {
               card.tags.forEach(tagName => {
                 const tag = createdTags.find(t => t.name === tagName.toLowerCase().trim());
                 if (tag) {
                   tagMappings.push({
-                    flashcard_id: insertedCard.id,
+                    flashcard_id: flashcardId,
                     tag_id: tag.id,
                   });
                 }
@@ -969,7 +1002,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ success: true, deckId: deckData.id, created: cardsToInsert.length });
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Failed to generate flashcards.';
-    return NextResponse.json({ error: txt(message, MAX_AI_ERROR_TEXT) }, { status: 500 });
+    console.error('[generate-flashcards] failed', err);
+    return NextResponse.json({ error: 'Failed to generate flashcards.' }, { status: 500 });
   }
 }

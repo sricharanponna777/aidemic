@@ -38,7 +38,7 @@ Neither policy allows `'unsafe-eval'` in production — nothing in the client bu
 
 ### Roles
 
-`user_profiles.role` is `student | teacher | parent | school_admin`. `school_admin` is a separate account, not a teacher (see below). Parents are a read-only projection of a linked student. Linking is **parent-initiated** (migration `20260801000000`): a parent enters the student's email or username via `request_parent_link()` — from onboarding or [src/app/dashboard/parent/layout.tsx](src/app/dashboard/parent/layout.tsx) — which inserts a `pending` row with `link_source='parent'`; the student then accepts or declines it on [src/app/dashboard/family/page.tsx](src/app/dashboard/family/page.tsx) via `accept_parent_link_request()` / `decline_parent_link_request()`.
+`user_profiles.role` is `student | teacher | parent | school_admin`. `school_admin` is a separate account, not a teacher (see below). Parents are a read-only projection of a linked student. Linking is **parent-initiated** (migration `20260801000000`): a parent enters the student's email or username via `request_parent_link()` — from onboarding or [src/app/dashboard/parent/layout.tsx](src/app/dashboard/parent/layout.tsx) — which inserts a `pending` row with `link_source='parent'`; the student then accepts or declines it on [src/app/dashboard/family/page.tsx](src/app/dashboard/family/page.tsx) via `accept_parent_link_request()` / `decline_parent_link_request()`. The request tells the parent nothing about whom it reached (migration `20261221120000`): it returns no name, so the parent first sees the student through `is_parent_of_student()`, once the link is active.
 
 A second, teacher-initiated variant remains: a teacher generates an invite code (`link_source='teacher'`) that the parent redeems with `redeem_parent_invite_code()`. The difference is who can undo it — a student can revoke `'student'` and `'parent'` links directly (migration `20260801020000`), but a `'teacher'` link only supports `request_parent_link_revocation()`, which needs teacher approval.
 
@@ -72,7 +72,7 @@ select revoke_school_admin('head@school.sch.uk');                 -- back to a t
 select set_teacher_verification('teacher@school.sch.uk', 'approved'); -- a school with no admin yet
 ```
 
-All three are revoked from `anon`/`authenticated` — service role only. `grant_school_admin` deletes the account's `teachers` row, and **refuses if it has any classes** — that delete cascades through classes and assignments into students' results. `guard_school_admin_role()` stops anyone setting or clearing `'school_admin'` on their own profile, and `guard_teacher_privileged_columns()` refuses a `teachers` INSERT for anyone in `school_admins`, which is what "an admin cannot be a subject teacher" actually rests on.
+All three are revoked from `anon`/`authenticated` — service role only. `grant_school_admin` deletes the account's `teachers` row, and **refuses if it has any classes** — that delete cascades through classes and assignments into students' results. `guard_school_admin_role()` stops anyone setting or clearing `'school_admin'` on their own profile, `prevent_user_profile_role_change()` (migration `20261220200100`) refuses any other role change outside the service role or `aidemic.privileged`, and `guard_teacher_privileged_columns()` refuses a `teachers` INSERT for anyone in `school_admins`, which is what "an admin cannot be a subject teacher" actually rests on.
 
 For testing there is **AIDemic Test School** (`a1de0000-7e57-4000-8000-000000000001`, ZZ99 9ZZ), a `source = 'manual'` row that is searchable like any other; the seed upserts on `(source, urn)` and never deletes, so it survives re-seeding. Its domain is `aidemic.co.uk`. `head_name` is still seeded, as evidence to check a request against by hand; [src/lib/schools/domain.ts](src/lib/schools/domain.ts) drops shared hosts and bare public suffixes from `domains`, which matters because students now gate on them (below).
 
@@ -91,6 +91,8 @@ Seeded rows arrive `status = 'approved'`, so `join_class_by_invite_code()`'s sch
 Two separate clients exist for different rendering contexts:
 - [src/lib/supabase-client.ts](src/lib/supabase-client.ts) — browser client (use in Client Components and hooks)
 - [src/lib/supabase-server.ts](src/lib/supabase-server.ts) — server client with cookie handling (use in Server Components, Route Handlers, and middleware)
+
+API routes read the signed-in user with `getSessionUser(supabase)` ([src/lib/sessionUser.ts](src/lib/sessionUser.ts)), which verifies the session JWT locally with `getClaims()` — the project signs with ES256 — instead of `getUser()`'s round trip to the Auth server (75–90 ms a request). It returns `getUser()`'s shape, so routes keep `authData.user.id`. The welcome route still calls `getUser()`, because it mails the address the Auth server holds now, never `user_profiles.email`.
 
 All tables have Row-Level Security policies that enforce per-user data isolation automatically.
 
@@ -142,6 +144,8 @@ Note that `getMajorTopicsForQualification` in [src/lib/ai/majorTopics.ts](src/li
 ### AI Integration
 
 [src/lib/ai/config.ts](src/lib/ai/config.ts) centralizes the OpenAI-compatible client. It supports OpenAI, OpenRouter, and local LLMs via environment variables — no provider is hardcoded. All API routes under `src/app/api/ai/` follow the same pattern: validate input → call the AI config → extract JSON from the response via [src/lib/ai/json.ts](src/lib/ai/json.ts) → return structured data.
+
+A model's time grows with the length of its reply, so long outputs are requested **in parts at once** ([src/lib/ai/parts.ts](src/lib/ai/parts.ts)): a free-form question set of more than 10 questions in parts of at most 4, and marking in groups of 4 model-marked answers. Each generation part is told its slice of the content; only the first part searches the web or may write shared `sourceMaterial`; plot and diagram quotas are spread so the set gets what one request would; and a question one part repeats from another in other words (`isNearRepeat`, 0.75 shared content words) is dropped for the backfill to replace. A failed part is backfilled (questions) or re-marked by the skipped-question retry (marking) rather than failing the request. Sets of 10 or fewer, flashcard decks, mocks and AQA English Language papers stay one request: the production model thinks before it answers, a fixed cost per request that cancelled the gain on short replies (measured 21 December 2026), and mocks and English papers number fixed slots. `AI_PARALLEL_PARTS=off` sends everything as one request again. Thinking is left on deliberately (decided 21 December 2026): every quality measurement ran with it, and no test or eval checks that a generated answer key or a mark is correct. Turn it down with OpenRouter's `reasoning` setting only one route at a time and alongside such a check; the subtopic classifier is the only call with an accuracy eval in `evals/`.
 
 ### Spaced Repetition
 
@@ -223,14 +227,14 @@ Leagues are Duolingo-style: on their first XP of a UTC week, a student joins a c
 
 **Top bar.** The bell reads `my_notifications()` (migration `20261103020000`), a SECURITY DEFINER feed **derived** from existing rows (badges earned, settled league weeks, pending parent link requests). There is no notifications table, and the RPC returns facts only — the wording lives in [src/lib/notifications.ts](src/lib/notifications.ts). "Seen" is per device in `localStorage`. Search is [CommandPalette](src/components/CommandPalette.tsx) (Ctrl/⌘+K) over the role's own nav items. It is mounted **once**, and each top bar holds only a `SearchButton`, because the shell renders a desktop and a mobile bar and two palettes would cancel each other's Ctrl+K. The Review nav item's "N due" comes from [useDueFlashcards](src/hooks/useDueFlashcards.ts), a head count that matches `isCardDue()` because `next_review_date` is a timestamptz.
 
-**`cachedAiFetch` never stores `xp`.** `mark-answers` and `blurt-review` are cached client-side to save tokens, but a cached award replayed would announce XP that was never paid, so the field is stripped before writing. A cache hit returns the marks and earns nothing.
+**`cachedAiFetch` never stores `xp`.** `mark-answers` and `blurt-review` are cached client-side to save tokens, but a cached award replayed would announce XP that was never paid, so the field is stripped before writing. A cache hit returns the marks and earns nothing. Every key carries `CACHE_VERSION` ([src/lib/aiCache.ts](src/lib/aiCache.ts)): raise it when a cached route would answer the same request differently, such as after a marking fix, or a repeat keeps being served the old answer.
 
 ## Rate limiting
 
 Two separate limiters, both able to run without Redis but meaningfully weaker that way:
 
 - [src/lib/ipRateLimit.ts](src/lib/ipRateLimit.ts) — unauthenticated endpoints (`/api/auth`, `/api/auth/reset-password`). Backed by Upstash when configured so the window is shared across serverless instances; falls back to a per-process map on an outage rather than locking everyone out. **`getClientIp` counts back from the right of `X-Forwarded-For`** by `RATE_LIMIT_TRUSTED_PROXY_HOPS` (default 1): that header is a list each proxy appends to, so reading the leftmost entry let anyone reset their own limit by forging one. `checkIpRateLimit` is **async** — await it.
-- [src/lib/ai/rateLimit.ts](src/lib/ai/rateLimit.ts) — per-user daily caps per AI route, via the `increment_ai_usage()` RPC. When the RPC itself errors it now **fails closed in production** and open in dev; `AI_RATE_LIMIT_FAIL_CLOSED` overrides both. Failing open there turns a database hiccup into an uncapped provider bill.
+- [src/lib/ai/rateLimit.ts](src/lib/ai/rateLimit.ts) — per-user daily caps per AI route, via `increment_ai_usage(p_daily_limit, p_route)`, which counts in `ai_route_usage` per (user, day, route) (migration `20261220200300`). The one-argument version and its single `ai_request_counters` row per user per day are kept only for the app deployed before that migration — every route compared that one shared counter with its own cap, so five chat messages used up the day's podcasts. Drop both once no deployment calls them. The charge comes **after** a request's own validation and before its first model call, so a rejected request costs nothing. When the RPC itself errors it now **fails closed in production** and open in dev; `AI_RATE_LIMIT_FAIL_CLOSED` overrides both. Failing open there turns a database hiccup into an uncapped provider bill.
 
 ## Environment Variables
 
@@ -273,7 +277,7 @@ Templates live in [src/emails/templates/](src/emails/templates/) — one `.html`
 
 ## Database
 
-The migrations in `supabase/migrations/` are the **single source of truth** for the schema — apply changes through the Supabase SQL editor or Supabase MCP tools. [queries.sql](queries.sql) is a **legacy reference for the original student-learning tables only**; it predates the teacher/class/school, parent-link, podcast, and profile role/name columns and is **not runnable against a live database** (its destructive `DROP TABLE` block has been removed for that reason). To stand up a fresh database, apply the migrations in order.
+The migrations in `supabase/migrations/` are the **single source of truth** for the schema — apply changes through the Supabase SQL editor or Supabase MCP tools. [queries.sql](queries.sql) is a **legacy reference for the original student-learning tables only**; it predates the teacher/class/school, parent-link, podcast, and profile role/name columns and is **not runnable against a live database** (its destructive `DROP TABLE` block has been removed for that reason). **A fresh database cannot be built from the migrations alone yet**: `user_profiles`, `flashcards`, `flashcard_decks`, `study_sessions` and `generated_videos` are created only in `queries.sql`, so the replay fails at the first migration that alters one of them. Production's `supabase_migrations.schema_migrations` is also incomplete — several committed migrations were never applied (three of them restored by `20261220200700`) — so check the live catalog (`pg_policies`, `pg_proc`, `pg_trigger`), not the history, before assuming a migration is live.
 
 ### Weekly parent digest (Edge Function + pg_cron)
 

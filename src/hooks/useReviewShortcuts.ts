@@ -36,6 +36,9 @@ export function useReviewShortcuts({
       if (isTypingTarget(event.target)) return;
 
       if (event.key === ' ' || event.key === 'Enter') {
+        // Space/Enter on a focused button or link activates that control. Taking it over
+        // here graded "Good" when a keyboard user pressed Enter on the Again button.
+        if (event.target instanceof HTMLElement && event.target.closest('button, a, [role="button"]')) return;
         event.preventDefault();
         if (isAnswerShown) onGrade(2);
         else onReveal();

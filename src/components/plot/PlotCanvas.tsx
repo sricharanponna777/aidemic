@@ -43,9 +43,15 @@ const MARGIN = { top: 16, right: 16, bottom: 40, left: 56 };
 const SQUARE_PX = 10;
 const MAX_MINOR_SQUARES_PER_AXIS = 300;
 
+/** More gridlines than any readable chart has. The axis scale is typed by the student, and an
+ *  interval of 0.0001 (or 1e-9) against a range of 100 meant millions of SVG lines -- or a
+ *  loop that never finished -- and a frozen tab. Such a scale draws no gridlines instead. */
+const MAX_TICKS = 2000;
+
 const ticksAtStep = (domain: [number, number], step: number) => {
-  if (step <= 0) return [];
+  if (!(step > 0) || !Number.isFinite(step)) return [];
   const [d0, d1] = domain;
+  if (!Number.isFinite(d0) || !Number.isFinite(d1) || (d1 - d0) / step > MAX_TICKS) return [];
   const first = Math.ceil(d0 / step) * step;
   const ticks: number[] = [];
   for (let tick = first; tick <= d1 + step * 1e-9; tick += step) {

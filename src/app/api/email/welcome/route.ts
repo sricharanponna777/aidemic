@@ -46,7 +46,9 @@ export async function POST() {
     }
     if (!claimed) return NextResponse.json({ ok: true, skipped: 'already-sent' });
 
-    const recipient = (claimed.email ?? authData.user.email ?? '').trim();
+    // The address Supabase Auth verified, never user_profiles.email: that column is
+    // editable by its owner, so it would send this email to any address they typed.
+    const recipient = (authData.user.email ?? '').trim();
     if (!recipient) return NextResponse.json({ error: 'No email address on file.' }, { status: 400 });
 
     const result = await sendTemplateEmail({

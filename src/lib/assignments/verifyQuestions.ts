@@ -24,7 +24,11 @@ export function verifyQuestions(questions: ExamQuestion[]): QuestionProblem[] {
     const add = (message: string) => problems.push({ questionIndex, message });
 
     if (!question.question?.trim()) add('The question is blank.');
-    if (!Number.isInteger(question.marks) || question.marks < 1) add('Marks must be a whole number of at least 1.');
+    // 40 is the most the marker accepts (mark-answers MAX_MARK_VALUE); a question it refuses
+    // would be published, then never marked.
+    if (!Number.isInteger(question.marks) || question.marks < 1 || question.marks > 40) {
+      add('Marks must be a whole number from 1 to 40.');
+    }
 
     if (question.questionType === 'mcq') {
       const filled = question.options.filter((option) => option.trim());

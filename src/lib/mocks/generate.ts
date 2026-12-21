@@ -3,7 +3,7 @@ import { generateQuestionSet, isGenerationFailure } from '@/app/api/ai/generate-
 import { extractChatMessageText, extractJsonWithCoercer } from '@/lib/ai/json';
 import { buildAIHeaders, getAIConfig } from '@/lib/ai/config';
 import { getSavedSpecLabel, type UserSubject } from '@/lib/ai/subjectConfig';
-import { AI_DAILY_LIMITS, checkAiRateLimit } from '@/lib/ai/rateLimit';
+import { checkAiRateLimit } from '@/lib/ai/rateLimit';
 import { createStageTimer } from '@/lib/ai/timing';
 import { allocate, type Topic, type Paper, fixedMarkScheme, validMarks } from './model';
 import { MockError, type Run } from './server';
@@ -66,7 +66,7 @@ export async function generateMock(
   if (!slots.length) throw new MockError('Choose at least one topic or subtopic.');
   if (slots.reduce((sum, slot) => sum + slot.marks, 0) !== paper.totalMarks)
     throw new MockError('Choose the required total for this English Language paper.');
-  if (!(await checkAiRateLimit(supabase, AI_DAILY_LIMITS.generateQuestions)).allowed)
+  if (!(await checkAiRateLimit(supabase, 'generateQuestions')).allowed)
     throw new MockError('Daily generation limit reached. Try again tomorrow.', 429);
   const timer = createStageTimer('generate-mock');
   const questions: Run['questions'] = [];

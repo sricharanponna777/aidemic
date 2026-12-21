@@ -2,12 +2,13 @@
 
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Brain, Edit, Layers, Plus, Radar, Search, Tag, Trash2, X } from 'lucide-react';
 import { createClient } from '@/lib/supabase-client';
 import { Flashcard, FlashcardDeck, FlashcardTag, FlashcardTagMapping } from '@/types';
 import { RichTextEditor } from '@/components/RichTextEditor';
 import { MarkdownContent } from '@/components/MarkdownContent';
+import { isBlankRichText } from '@/lib/richText';
 import { buttonStyles } from '@/components/ui/button';
 import { PageHeader } from '@/components/ui/feedback';
 import { fieldStyles } from '@/components/ui/field';
@@ -98,8 +99,20 @@ export default function DeckPage() {
   const dueCards = useMemo(() => countDueCards(cards, new Date()), [cards]);
   const leechCount = useMemo(() => countLeeches(cards), [cards]);
 
-  const handleAddCard = async () => {
-    if (!newFront.trim() || !newBack.trim()) {
+  // One write at a time: a double-click on Add card, Add tag or Save sent the insert twice.
+  const busyRef = useRef(false);
+  const guarded = async (write: () => Promise<void>) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    try {
+      await write();
+    } finally {
+      busyRef.current = false;
+    }
+  };
+
+  const handleAddCard = () => guarded(async () => {
+    if (isBlankRichText(newFront) || isBlankRichText(newBack)) {
       setStatus('Both front and back are required.');
       return;
     }
@@ -135,12 +148,12 @@ export default function DeckPage() {
     setSelectedTags([]);
     setStatus('Card added.');
     setShowAddCard(false);
-    const nextCount = (deck?.card_count || 0) + 1;
-    setDeck((prev) => (prev ? { ...prev, card_count: nextCount } : prev));
-    await supabase.from('flashcard_decks').update({ card_count: nextCount }).eq('id', deckId);
-  };
+    // The deck's card_count is kept by the flashcards_sync_deck_count trigger; writing it
+    // from here as well raced that trigger and could leave a stale count behind.
+    setDeck((prev) => (prev ? { ...prev, card_count: (prev.card_count || 0) + 1 } : prev));
+  });
 
-  const handleAddTag = async () => {
+  const handleAddTag = () => guarded(async () => {
     if (!newTag.trim()) return;
     const supabase = createClient();
     const { data, error } = await supabase
@@ -162,7 +175,7 @@ export default function DeckPage() {
 
     setTags((prev) => [...prev, data as FlashcardTag]);
     setNewTag('');
-  };
+  });
 
   const handleDeleteCard = async (cardId: string) => {
     const supabase = createClient();
@@ -172,16 +185,15 @@ export default function DeckPage() {
       return;
     }
 
-    const nextCards = cards.filter((card) => card.id !== cardId);
-    setCards(nextCards);
+    // Functional updates: two deletes in flight each filtered the list they started
+    // with, so the second put the first card back.
+    setCards((prev) => prev.filter((card) => card.id !== cardId));
     setCardTags((prev) => {
       const updated = { ...prev };
       delete updated[cardId];
       return updated;
     });
-    const nextCount = Math.max((deck?.card_count || 1) - 1, 0);
-    setDeck((prev) => (prev ? { ...prev, card_count: nextCount } : prev));
-    await supabase.from('flashcard_decks').update({ card_count: nextCount }).eq('id', deckId);
+    setDeck((prev) => (prev ? { ...prev, card_count: Math.max((prev.card_count || 1) - 1, 0) } : prev));
   };
 
   const handleEditCard = (card: Flashcard) => {
@@ -191,8 +203,8 @@ export default function DeckPage() {
     setEditSelectedTags(cardTags[card.id] || []);
   };
 
-  const handleSaveEdit = async () => {
-    if (!editingCard || !editFront.trim() || !editBack.trim()) {
+  const handleSaveEdit = () => guarded(async () => {
+    if (!editingCard || isBlankRichText(editFront) || isBlankRichText(editBack)) {
       setStatus('Both front and back are required.');
       return;
     }
@@ -242,7 +254,7 @@ export default function DeckPage() {
     setEditBack('');
     setEditSelectedTags([]);
     setStatus('Card updated.');
-  };
+  });
 
   const handleCancelEdit = () => {
     setEditingCard(null);

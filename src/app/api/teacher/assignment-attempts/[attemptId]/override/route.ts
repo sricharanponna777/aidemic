@@ -1,10 +1,12 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase-server';
+import { getSessionUser } from '@/lib/sessionUser';
 import { createAdminClient } from '@/lib/supabase-admin';
 import { gradeFromPercentage } from '@/lib/ai/gradeScales';
 import { getSpecTier } from '@/lib/ai/qualifications';
 import { buildSpecString } from '@/lib/ai/subjectConfig';
 import { normalizeBoard, normalizeExamType } from '@/lib/ai/validation';
+import { readJsonObject } from '@/lib/requestBody';
 
 type MarkedAnswer = {
   questionIndex: number;
@@ -57,7 +59,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ at
 
   try {
     const supabase = await createClient();
-    const { data: authData, error: authError } = await supabase.auth.getUser();
+    const { data: authData, error: authError } = await getSessionUser(supabase);
     if (authError || !authData.user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
     // Establish the caller is an approved teacher before touching the attempt.
@@ -74,16 +76,27 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ at
       return NextResponse.json({ error: 'Only approved teachers can override marks.' }, { status: 403 });
     }
 
-    const body = (await request.json()) as OverridePayload;
+    const read = await readJsonObject(request);
+    if (read.error) return read.error;
+    const body = read.body as OverridePayload;
     const overrides = Array.isArray(body.overrides) ? body.overrides : [];
     if (overrides.length === 0) {
       return NextResponse.json({ error: 'At least one mark override is required.' }, { status: 400 });
     }
+    // An assignment holds at most 20 questions; anything longer is not a real override.
+    if (overrides.length > 40) {
+      return NextResponse.json({ error: 'Too many mark overrides.' }, { status: 400 });
+    }
     const parsedOverrides: { questionIndex: number; marksAwarded: number }[] = [];
     for (const entry of overrides) {
-      const questionIndex = Number((entry as { questionIndex?: unknown })?.questionIndex);
-      const marksAwarded = Number((entry as { marksAwarded?: unknown })?.marksAwarded);
-      if (!Number.isInteger(questionIndex) || questionIndex < 0 || !Number.isFinite(marksAwarded) || marksAwarded < 0) {
+      // Whole numbers only. Number() turned null and "" into 0 and let 1.5 through, but
+      // every other mark in the system -- AI-awarded included -- is an integer.
+      const questionIndex = (entry as { questionIndex?: unknown })?.questionIndex;
+      const marksAwarded = (entry as { marksAwarded?: unknown })?.marksAwarded;
+      if (
+        typeof questionIndex !== 'number' || !Number.isInteger(questionIndex) || questionIndex < 0 ||
+        typeof marksAwarded !== 'number' || !Number.isInteger(marksAwarded) || marksAwarded < 0
+      ) {
         return NextResponse.json({ error: 'Invalid override entry.' }, { status: 400 });
       }
       parsedOverrides.push({ questionIndex, marksAwarded });
@@ -185,6 +198,6 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ at
     });
   } catch (err) {
     console.error('[assignment-attempts/override] Unhandled error', err);
-    return NextResponse.json({ error: err instanceof Error ? err.message : 'Failed to override marks.' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to override marks.' }, { status: 500 });
   }
 }

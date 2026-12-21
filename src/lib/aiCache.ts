@@ -12,12 +12,22 @@ import { createClient } from '@/lib/supabase-client';
  * write and hand back an id for something that was never created (or has
  * since been deleted).
  *
- * Entries live until they are overwritten or the user signs out (useAuth
- * calls clearAiCache on SIGNED_OUT). The user id is part of every key, so on a
- * shared computer one student can never be served another's results.
+ * Entries live until they are overwritten, the user signs out (useAuth calls
+ * clearAiCache on SIGNED_OUT) or CACHE_VERSION is raised. The user id is part
+ * of every key, so on a shared computer one student can never be served
+ * another's results.
  */
 
 const PREFIX = 'aidemic-ai-cache:';
+
+/**
+ * Part of every key. Raise it when a cached route starts answering the same
+ * request differently -- a marking fix, a new prompt -- so a repeat is not
+ * served the old answer. Entries under an earlier version are never read; they
+ * go first when storage fills, and on sign-out.
+ * 2: the December 2026 marking fixes (each answer marked against its own question).
+ */
+const CACHE_VERSION = 2;
 
 type Entry = { savedAt: number; value: unknown };
 
@@ -43,7 +53,7 @@ export const aiCacheKey = async (scope: string, request: unknown): Promise<strin
     const { data } = await createClient().auth.getSession();
     const userId = data.session?.user?.id;
     if (!userId) return null;
-    return `${PREFIX}${userId}:${scope}:${hash(JSON.stringify(request))}`;
+    return `${PREFIX}v${CACHE_VERSION}:${userId}:${scope}:${hash(JSON.stringify(request))}`;
   } catch {
     return null;
   }

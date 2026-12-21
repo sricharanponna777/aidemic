@@ -74,6 +74,9 @@ export const normalizeSubject = (value?: string): SupportedSubject | null => {
 };
 
 export const clampCount = (value: unknown, min: number, max: number, fallback: number) => {
+  // Number(null), Number('') and Number([]) are all 0, which clamped to `min`: a request
+  // that left the count out got one question instead of the default.
+  if (value === null || value === '' || (Array.isArray(value) && value.length === 0)) return fallback;
   const numberValue = Number(value);
   if (!Number.isFinite(numberValue)) return fallback;
   return Math.min(Math.max(Math.floor(numberValue), min), max);

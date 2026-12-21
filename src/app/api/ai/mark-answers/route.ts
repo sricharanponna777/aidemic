@@ -1,6 +1,7 @@
 import { NextResponse, after } from 'next/server';
 import { readExamBody } from '@/lib/ai/readExamBody';
 import { createClient } from '@/lib/supabase-server';
+import { getSessionUser } from '@/lib/sessionUser';
 import { createAdminClient, tryCreateAdminClient } from '@/lib/supabase-admin';
 import { getSavedSpecLabel } from '@/lib/ai/subjectConfig';
 import { loadMock, MockError, updateMock, type StoredMock, type Run } from '@/lib/mocks/server';
@@ -13,8 +14,9 @@ import { buildAIHeaders, getAIConfig, getMissingHostedKeyError } from '@/lib/ai/
 import { gradeBoundaryNote, gradeFromPercentage, nextGradeUp, topGrade as topGradeFor } from '@/lib/ai/gradeScales';
 import { getSpecTier } from '@/lib/ai/qualifications';
 import { buildCourseSection, promptSection } from '@/lib/ai/courseContext';
-import { AI_DAILY_LIMITS, checkAiRateLimit } from '@/lib/ai/rateLimit';
+import { checkAiRateLimit } from '@/lib/ai/rateLimit';
 import { createStageTimer, type StageTimer } from '@/lib/ai/timing';
+import { evenParts, partSize } from '@/lib/ai/parts';
 import { buildSpecString } from '@/lib/ai/subjectConfig';
 import {
   extractChatMessageText,
@@ -27,7 +29,7 @@ import {
 import { normalizeMathNotation } from '@/lib/ai/math';
 import { normalizePlotSpec } from '@/lib/ai/plotSpec';
 import { normalizeDiagramTemplateSelection, resolveDiagramSpec } from '@/lib/ai/diagramTemplate';
-import { MAX_AI_ERROR_TEXT, safe, sanitizeFigureUrl, txt } from '@/lib/ai/text';
+import { safe, sanitizeFigureUrl, txt } from '@/lib/ai/text';
 import { answerToText } from '@/lib/richText';
 import {
   normalizeBoard,
@@ -290,7 +292,9 @@ const normalizeQuestion = (value: unknown, subject: string): MarkingQuestion | n
         : questionType === 'diagram' && !diagramSpec
           ? 'open'
           : questionType,
-    question: txt(normalizeMathNotation(safe(question.question || ''), subject), 900),
+    // The generator allows this much question text; cutting it shorter hid part of the
+    // question from the marker.
+    question: txt(normalizeMathNotation(safe(question.question || ''), subject), subject === 'english language' ? 9000 : 2600),
     marks,
     commandWord: txt(safe(question.commandWord || ''), 80),
     isCalculation: Boolean(question.isCalculation),
@@ -307,25 +311,33 @@ const normalizeQuestion = (value: unknown, subject: string): MarkingQuestion | n
     diagramTemplate: diagramTemplateSelection && diagramTemplateSelection.templateId && diagramSpec ? diagramTemplateSelection : null,
   };
 
-  if (!normalized.question || normalized.markScheme.length === 0 || !normalized.modelAnswer) return null;
+  // The same rules publishing (verifyQuestions) and printing (coercePaperQuestions) apply:
+  // an MCQ needs 2-4 options and a correct letter among them, and only an open question
+  // needs a written mark scheme -- MCQs are marked by their key, plot and diagram questions
+  // by their spec. Stricter rules here dropped questions those paths had accepted.
+  if (!normalized.question) return null;
+  if (normalized.questionType === 'open' && normalized.markScheme.length === 0) return null;
   if (normalized.questionType === 'mcq') {
     const validCorrectOptions = ['A', 'B', 'C', 'D'].slice(0, normalized.options.length);
-    if (normalized.options.length < 3 || normalized.options.length > 4 || !validCorrectOptions.includes(normalized.correctOption)) return null;
+    if (normalized.options.length < 2 || normalized.options.length > 4 || !validCorrectOptions.includes(normalized.correctOption)) return null;
   }
   return normalized;
 };
 
 const normalizePayload = (raw: MarkAnswersPayload) => {
-  const subject = txt((raw.subject || '').toLowerCase(), 60);
-  const questions = (Array.isArray(raw.questions) ? raw.questions : [])
-    .slice(0, MAX_QUESTIONS)
-    .map((question) => normalizeQuestion(question, subject))
-    .filter((question): question is MarkingQuestion => question !== null);
-
+  const subject = txt(typeof raw.subject === 'string' ? raw.subject.toLowerCase() : '', 60);
   const rawAnswers = Array.isArray(raw.answers) ? raw.answers : [];
+  // Each answer is paired with its question by original position BEFORE any question is
+  // dropped. Pairing after filtering read answers by the filtered position, so every answer
+  // after a dropped question was marked against the wrong one.
+  const pairs = (Array.isArray(raw.questions) ? raw.questions : [])
+    .slice(0, MAX_QUESTIONS)
+    .map((question, index) => ({ question: normalizeQuestion(question, subject), answer: rawAnswers[index] }))
+    .filter((pair): pair is { question: MarkingQuestion; answer: unknown } => pair.question !== null);
+  const questions = pairs.map((pair) => pair.question);
   // Typed answers arrive as editor HTML; the marker reads markdown + LaTeX, and safe() would
   // strip the maths nodes outright.
-  const answers = questions.map((_, index) => txt(safe(answerToText(String(rawAnswers[index] || ''))), 5000));
+  const answers = pairs.map((pair) => txt(safe(answerToText(String(pair.answer || ''))), 5000));
 
   return {
     topic: txt(raw.topic || '', 200),
@@ -422,6 +434,47 @@ export const mergeMarkingReports = (
     markedAnswers: [...byIndex.entries()]
       .sort(([a], [b]) => a - b)
       .map(([index, answer]) => ({ ...answer, questionIndex: index })),
+  };
+};
+
+/** Model-marked answers per marking request. Marking time grows with the length of the reply,
+ *  so groups of this size marked side by side take about one group's time. */
+const ANSWERS_PER_MARKING_GROUP = 4;
+
+/** The model-marked question indices in contiguous groups, as even as possible. */
+export const markingGroups = (questions: MarkingQuestion[]): Set<number>[] => {
+  const indices = questions.flatMap((question, index) => (DETERMINISTIC_QUESTION_TYPES.has(question.questionType) ? [] : [index]));
+  let start = 0;
+  return evenParts(indices.length, partSize(ANSWERS_PER_MARKING_GROUP)).map((size) => new Set(indices.slice(start, (start += size))));
+};
+
+/**
+ * One report from the groups' reports. Each entry is resolved onto its own group's indices,
+ * so a group that renumbered from zero cannot land on another group's question; a failed
+ * group (null) contributes nothing, and findSkippedQuestions then re-marks its answers.
+ * Each summary is about its own questions, so they are joined; advice lists are interleaved
+ * so every group's first point survives the six-item cap.
+ */
+export const mergeGroupReports = (
+  reports: Array<AIMarkingReport | null>,
+  groups: Set<number>[],
+  questions: MarkingQuestion[]
+): AIMarkingReport => {
+  const present = reports.filter((report): report is AIMarkingReport => report !== null);
+  const strings = (items: unknown[]) => [...new Set(items.flatMap((item) => (typeof item === 'string' && item.trim() ? [item.trim()] : [])))];
+  const interleave = (lists: unknown[][]) =>
+    Array.from({ length: Math.max(0, ...lists.map((list) => list.length)) }, (_, k) => lists.map((list) => list[k])).flat();
+  return {
+    markedAnswers: reports
+      .flatMap((report, group) =>
+        report
+          ? [...indexMarkedAnswers(report.markedAnswers, questions, groups[group])].map(([questionIndex, answer]) => ({ ...answer, questionIndex }))
+          : []
+      )
+      .sort((a, b) => a.questionIndex - b.questionIndex),
+    summary: strings(present.map((report) => report.summary)).join(' '),
+    weaknessAnalysis: strings(present.flatMap((report) => report.weaknessAnalysis)),
+    gradeBoostAdvice: strings(interleave(present.map((report) => report.gradeBoostAdvice))),
   };
 };
 
@@ -711,7 +764,7 @@ const aiMarkAnswers = async (
     );
 
     if (responsesResponse.ok) {
-      const body = (await responsesResponse.json()) as OpenAIResponseBody;
+      const body = ((await responsesResponse.json().catch(() => ({}))) ?? {}) as OpenAIResponseBody;
       const parsed = extractReportFromResponsesBody(body);
       if (!parsed) {
         logInvalidMarkingJson('/responses', body);
@@ -743,11 +796,16 @@ const aiMarkAnswers = async (
   );
 
   if (!chatResponse.ok) {
-    const chatErrorText = await chatResponse.text();
-    throw new Error(`AI marking failed. /responses: ${responsesErrorText} | /chat/completions: ${chatErrorText}`);
+    // Provider error text stays in the server log; the student sees a plain message.
+    console.error('[mark-answers] provider error', {
+      responses: responsesErrorText,
+      chatStatus: chatResponse.status,
+      chat: (await chatResponse.text()).slice(0, 600),
+    });
+    throw new Error('The AI marker is unavailable right now. Please try again.');
   }
 
-  const chatBody = (await chatResponse.json()) as ChatCompletionsResponseBody;
+  const chatBody = ((await chatResponse.json().catch(() => ({}))) ?? {}) as ChatCompletionsResponseBody;
   const parsedField = tryExtractWithCoercer(chatBody.choices?.[0]?.message?.parsed, coerceMarkingReport, extractJson);
   if (parsedField) return parsedField;
 
@@ -767,11 +825,43 @@ const aiMarkAnswers = async (
   return parsed;
 };
 
+/** For calls that run side by side: their caller times them together as one stage. */
+const untimed: StageTimer = {
+  step: (_stage, fn) => Promise.resolve(fn()),
+  record: () => {},
+  done: () => {},
+};
+
+/**
+ * Mark the model-marked answers in groups requested at once rather than in one long reply:
+ * eight open answers took 15 s in one request on the bench, and full sets 45-75 s in
+ * production. The prompt already has every question marked independently, so no group needs
+ * anything from another. The whole attempt fails only if every group does; a failed group's
+ * answers are re-marked by the caller's skipped-question retry.
+ */
+const aiMarkInGroups = async (payload: ReturnType<typeof normalizePayload>, timer: StageTimer): Promise<AIMarkingReport> => {
+  const groups = markingGroups(payload.questions);
+  if (groups.length === 1) return aiMarkAnswers(payload, timer);
+  const settled = await timer.step('aiMarkGroupsMs', () =>
+    Promise.allSettled(groups.map((group) => aiMarkAnswers(payload, untimed, group)))
+  );
+  const failures = settled.flatMap((outcome) => (outcome.status === 'rejected' ? [outcome.reason] : []));
+  if (failures.length === settled.length) throw failures[0];
+  if (failures.length > 0) {
+    console.warn('[mark-answers] marking groups failed; their answers are retried', failures.map(String));
+  }
+  return mergeGroupReports(
+    settled.map((outcome) => (outcome.status === 'fulfilled' ? outcome.value : null)),
+    groups,
+    payload.questions
+  );
+};
+
 export async function POST(request: Request) {
   const timer = createStageTimer('mark-answers');
   try {
     const supabase = await createClient();
-    const { data: authData, error: authError } = await timer.step('authMs', () => supabase.auth.getUser());
+    const { data: authData, error: authError } = await timer.step('authMs', () => getSessionUser(supabase));
     if (authError || !authData.user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
     const rawBody = await readExamBody(request) as MarkAnswersPayload | null;
@@ -875,15 +965,28 @@ export async function POST(request: Request) {
       // service key fails before any AI spend.
       adminClient = createAdminClient();
 
-      const { data: assignmentRow, error: assignmentError } = await timer.step('assignmentLoadMs', () =>
-        supabase
-        .from('assignments')
-        .select(
-          'id, title, class_id, questions_payload, source_material, allow_reattempts, topic_id, subtopic_id, learning_objective_id, classes ( specifications ( name, tier, subjects ( name, exam_boards ( name, qualifications ( name ) ) ) ) )'
-        )
-        .eq('id', assignmentId)
-        .maybeSingle()
-      );
+      // The attempt lookup needs only the assignment id, so it runs alongside the
+      // assignment load rather than after the enrolment check; the checks below still
+      // answer in the same order (404, then 403, then 409).
+      const [{ data: assignmentRow, error: assignmentError }, { data: existingAttempt }] = await Promise.all([
+        timer.step('assignmentLoadMs', () =>
+          supabase
+          .from('assignments')
+          .select(
+            'id, title, class_id, questions_payload, source_material, allow_reattempts, topic_id, subtopic_id, learning_objective_id, classes ( specifications ( name, tier, subjects ( name, exam_boards ( name, qualifications ( name ) ) ) ) )'
+          )
+          .eq('id', assignmentId)
+          .maybeSingle()
+        ),
+        timer.step('existingAttemptMs', () =>
+          supabase
+            .from('assignment_attempts')
+            .select('status, ai_feedback')
+            .eq('assignment_id', assignmentId)
+            .eq('student_id', authData.user.id)
+            .maybeSingle()
+        ),
+      ]);
       if (assignmentError || !assignmentRow) {
         return NextResponse.json({ error: 'Assignment not found.' }, { status: 404 });
       }
@@ -902,14 +1005,6 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: 'You are not enrolled in this class.' }, { status: 403 });
       }
 
-      const { data: existingAttempt } = await timer.step('existingAttemptMs', () =>
-        supabase
-          .from('assignment_attempts')
-          .select('status, ai_feedback')
-          .eq('assignment_id', assignmentId)
-          .eq('student_id', authData.user.id)
-          .maybeSingle()
-      );
       if (existingAttempt?.status === 'completed' && !assignment.allow_reattempts) {
         return NextResponse.json(
           { error: 'This assignment has already been submitted.', report: existingAttempt.ai_feedback },
@@ -963,7 +1058,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Write at least one answer before marking the attempt.' }, { status: 400 });
     }
 
-    const { allowed } = await timer.step('rateLimitMs', () => checkAiRateLimit(supabase, AI_DAILY_LIMITS.markAnswers));
+    const { allowed } = await timer.step('rateLimitMs', () => checkAiRateLimit(supabase, 'markAnswers'));
     if (!allowed) return NextResponse.json({ error: 'Daily AI usage limit reached. Try again tomorrow.' }, { status: 429 });
     const config = getAIConfig();
     const missingKeyError = getMissingHostedKeyError(config);
@@ -977,7 +1072,7 @@ export async function POST(request: Request) {
     const needsModel = payload.questions.some(
       (question) => !DETERMINISTIC_QUESTION_TYPES.has(question.questionType)
     );
-    let aiReport = needsModel ? await aiMarkAnswers(payload, timer) : null;
+    let aiReport = needsModel ? await aiMarkInGroups(payload, timer) : null;
     if (aiReport) {
       const skipped = findSkippedQuestions(aiReport, payload.questions, payload.answers);
       if (skipped.size > 0) {
@@ -1162,7 +1257,8 @@ export async function POST(request: Request) {
     if (err instanceof MockError) return NextResponse.json({ error: err.message }, { status: err.status });
     const message = err instanceof Error ? err.message : 'Failed to mark answers.';
     timer.done({ failed: true, error: message.slice(0, 200) });
-    return NextResponse.json({ error: txt(message, MAX_AI_ERROR_TEXT) }, { status: 500 });
+    console.error('[mark-answers] failed', err);
+    return NextResponse.json({ error: 'Failed to mark answers. Please try again.' }, { status: 500 });
   }
 }
 

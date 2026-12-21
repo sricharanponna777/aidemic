@@ -335,7 +335,13 @@ export function AssignmentForm({ classes, fixedClassId, onCreated, onCancel }: A
         </div>
         <div className="space-y-1">
           <label className="text-xs font-medium text-content-subtle">Due date (optional — schedules the assignment)</label>
-          <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className={`${selectClass} w-full`} />
+          <input
+            type="date"
+            min={new Date().toLocaleDateString('en-CA')}
+            value={dueDate}
+            onChange={(e) => setDueDate(e.target.value)}
+            className={`${selectClass} w-full`}
+          />
         </div>
       </div>
 

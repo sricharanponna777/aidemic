@@ -188,6 +188,9 @@ export default function PaperPage() {
           : { tone: 'success', text: 'Pages uploaded. Read them next.' }
       );
     } catch (err) {
+      // Pages attached before the failure are on the paper now. Without a reload the retry
+      // indexed from the old list and upserted its photos over them.
+      await reload().catch(() => null);
       setStatus({ tone: 'error', text: err instanceof Error ? err.message : 'Upload failed.' });
     } finally {
       setIsUploading(false);

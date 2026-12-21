@@ -1,15 +1,19 @@
 import { NextResponse, after } from 'next/server';
 import { createClient } from '@/lib/supabase-server';
+import { getSessionUser } from '@/lib/sessionUser';
 import { createAdminClient } from '@/lib/supabase-admin';
 import {
+  checkQuestionRequest,
   generateQuestionSet,
   isGenerationFailure,
   type GenerateQuestionsPayload,
   type GenerationStage,
 } from '@/app/api/ai/generate-questions/route';
-import { AI_DAILY_LIMITS, checkAiRateLimit } from '@/lib/ai/rateLimit';
+import { checkAiRateLimit } from '@/lib/ai/rateLimit';
+import { clampCount } from '@/lib/ai/validation';
+import { readJsonObject } from '@/lib/requestBody';
 import { createStageTimer } from '@/lib/ai/timing';
-import { MAX_AI_ERROR_TEXT, txt } from '@/lib/ai/text';
+import { txt } from '@/lib/ai/text';
 
 /**
  * Background assignment generation.
@@ -56,13 +60,30 @@ const STAGE_STATUS: Record<GenerationStage, string> = {
 export async function POST(request: Request) {
   try {
     const supabase = await createClient();
-    const { data: authData, error: authError } = await supabase.auth.getUser();
+    const { data: authData, error: authError } = await getSessionUser(supabase);
     if (authError || !authData.user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-    const body = (await request.json()) as CreateJobBody;
-    const classId = typeof body.classId === 'string' ? txt(body.classId, 64) : '';
+    const read = await readJsonObject(request);
+    if (read.error) return read.error;
+    const body = read.body as CreateJobBody;
+    const classId = typeof body.classId === 'string' && UUID.test(body.classId) ? body.classId : '';
     if (!classId) return NextResponse.json({ error: 'A class is required.' }, { status: 400 });
-    if (!body.generation) return NextResponse.json({ error: 'Generation details are required.' }, { status: 400 });
+    if (!body.generation || typeof body.generation !== 'object' || Array.isArray(body.generation)) {
+      return NextResponse.json({ error: 'Generation details are required.' }, { status: 400 });
+    }
+    // Everything the saved row needs is checked now: these used to fail the insert after
+    // the ~74 s generation had already run and been paid for.
+    for (const key of ['topicId', 'subtopicId', 'learningObjectiveId'] as const) {
+      const value = body[key];
+      if (value !== undefined && value !== null && value !== '' && !(typeof value === 'string' && UUID.test(value))) {
+        return NextResponse.json({ error: 'Invalid curriculum reference.' }, { status: 400 });
+      }
+    }
+    const dueDate = parseDueDate(body.dueDate);
+    if (dueDate === 'invalid') return NextResponse.json({ error: 'The due date is not a valid date.' }, { status: 400 });
+    if (dueDate === 'past') return NextResponse.json({ error: 'The due date is in the past.' }, { status: 400 });
+    const problem = checkQuestionRequest(body.generation);
+    if (problem) return NextResponse.json({ error: problem.error }, { status: problem.status });
 
     // Ownership: the caller must be the teacher of this class. Checked with the
     // caller's own client, so RLS is doing the work rather than this comparison.
@@ -78,7 +99,7 @@ export async function POST(request: Request) {
 
     // Charged at request time, not on completion: the AI spend happens either
     // way, and a teacher who closes the tab must not get a free retry.
-    const { allowed } = await checkAiRateLimit(supabase, AI_DAILY_LIMITS.generateQuestions);
+    const { allowed } = await checkAiRateLimit(supabase, 'generateQuestions');
     if (!allowed) {
       return NextResponse.json({ error: 'Daily AI usage limit reached. Try again tomorrow.' }, { status: 429 });
     }
@@ -95,7 +116,7 @@ export async function POST(request: Request) {
         // Stored alongside the request so the browser can pace the progress bar
         // against past runs of the same size; `request` itself is not readable
         // from there.
-        question_count: body.generation.questionCount ?? null,
+        question_count: clampCount(body.generation.questionCount, 1, 20, 6),
       })
       .select('id')
       .single();
@@ -108,13 +129,30 @@ export async function POST(request: Request) {
     const jobId = (jobRow as { id: string }).id;
     const userId = authData.user.id;
 
-    after(() => runJob({ admin, supabase, jobId, userId, teacherId: owner.teacher_id, classId, body }));
+    after(() => runJob({ admin, supabase, jobId, userId, teacherId: owner.teacher_id, classId, body, dueDate }));
 
     return NextResponse.json({ success: true, jobId });
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Failed to start generation.';
-    return NextResponse.json({ error: txt(message, MAX_AI_ERROR_TEXT) }, { status: 500 });
+    console.error('[assignment-generate] failed', err);
+    return NextResponse.json({ error: 'Failed to start generation.' }, { status: 500 });
   }
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * A due date as the ISO timestamp to store, null for none, or why it was refused. A date
+ * before today (UTC) is refused: an assignment due in the past is already overdue for
+ * every student the moment it is published.
+ */
+function parseDueDate(value: unknown): string | null | 'invalid' | 'past' {
+  if (value === undefined || value === null || value === '') return null;
+  if (typeof value !== 'string') return 'invalid';
+  const due = new Date(value);
+  if (Number.isNaN(due.getTime())) return 'invalid';
+  const today = new Date().toISOString().slice(0, 10);
+  if (due.toISOString().slice(0, 10) < today) return 'past';
+  return due.toISOString();
 }
 
 async function runJob({
@@ -125,6 +163,7 @@ async function runJob({
   teacherId,
   classId,
   body,
+  dueDate,
 }: {
   admin: ReturnType<typeof createAdminClient>;
   supabase: Awaited<ReturnType<typeof createClient>>;
@@ -133,6 +172,7 @@ async function runJob({
   teacherId: string;
   classId: string;
   body: CreateJobBody;
+  dueDate: string | null;
 }) {
   const timer = createStageTimer('assignment-generate');
   const setStatus = (status: string, extra: Record<string, unknown> = {}) =>
@@ -198,13 +238,13 @@ async function runJob({
         .insert({
           class_id: classId,
           teacher_id: teacherId,
-          title: txt(body.title?.trim() || body.generation!.topic || 'Practice', 200),
-          description: body.description?.trim() || null,
+          title: txt(body.title, 200) || txt(body.generation!.topic, 200) || 'Practice',
+          description: txt(body.description, 2000) || null,
           topic_id: body.topicId || null,
           subtopic_id: body.subtopicId || null,
           learning_objective_id: body.learningObjectiveId || null,
           assignment_type: 'practice',
-          due_date: body.dueDate ? new Date(body.dueDate).toISOString() : null,
+          due_date: dueDate,
           questions_payload: result.questions,
           source_material: result.sourceMaterial || null,
           allow_reattempts: !!body.allowReattempts,
@@ -214,7 +254,9 @@ async function runJob({
     );
 
     if (insertError || !assignmentRow) {
-      await fail(insertError?.message || 'Questions were generated but the assignment could not be saved.');
+      // The database's own message would reach the teacher through the job row.
+      console.error('[assignment-generate] insert failed', insertError);
+      await fail('Questions were generated but the assignment could not be saved.');
       return;
     }
 

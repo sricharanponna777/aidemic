@@ -221,7 +221,10 @@ const buildActivitySeries = (
   today.setHours(0, 0, 0, 0);
   const series: { label: string; value: number }[] = [];
   for (let i = days - 1; i >= 0; i--) {
-    const d = new Date(today.getTime() - i * 86400000);
+    // Calendar-day steps: subtracting 86,400,000 ms from a local midnight crosses a clock
+    // change as 23 or 25 hours, so one day vanished from the chart and another doubled.
+    const d = new Date(today);
+    d.setDate(today.getDate() - i);
     buckets.set(d.toDateString(), 0);
   }
   for (const s of sessions) {

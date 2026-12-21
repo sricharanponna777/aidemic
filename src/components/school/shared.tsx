@@ -16,6 +16,8 @@ const DAY = 24 * 60 * 60 * 1000;
 export function formatRelativeDay(iso: string | null | undefined): string {
   if (!iso) return 'Never';
   const date = new Date(iso);
+  // An unparseable timestamp fell through every comparison and printed "Invalid Date".
+  if (Number.isNaN(date.getTime())) return 'Unknown';
   const days = Math.floor((Date.now() - date.getTime()) / DAY);
   if (days <= 0) return 'Today';
   if (days === 1) return 'Yesterday';

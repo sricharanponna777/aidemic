@@ -378,7 +378,13 @@ export default function StudySessions() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ cardId: card.id, quality }),
     });
-    const body = response.ok ? await response.json() : null;
+    // A grade the server did not save is not counted or skipped past: an expired session
+    // used to advance and count every card while nothing was recorded.
+    if (!response.ok) {
+      setNotice({ tone: 'error', text: 'That grade was not saved. Check your connection, then grade the card again.' });
+      return;
+    }
+    const body = await response.json().catch(() => null);
     const updated = body?.update ?? null;
     // GAMIFICATION PAUSED: announceXp(body?.xp);
     void mutate((key) => Array.isArray(key) && key[0] === 'due-flashcards');

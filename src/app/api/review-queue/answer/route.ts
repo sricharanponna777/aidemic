@@ -1,9 +1,11 @@
 import { NextResponse, after } from 'next/server';
 import { createClient } from '@/lib/supabase-server';
+import { getSessionUser } from '@/lib/sessionUser';
 import { createAdminClient } from '@/lib/supabase-admin';
 import { recordMasteryEvents } from '@/lib/mastery/record';
 import { awardXp } from '@/lib/gamification/award';
 import type { MasterySource } from '@/lib/mastery';
+import { readJsonObject } from '@/lib/requestBody';
 
 /**
  * Mark one micro-question and record it as Learning Spine evidence.
@@ -21,10 +23,12 @@ const OPTIONS = ['A', 'B', 'C', 'D'];
 export async function POST(request: Request) {
   try {
     const supabase = await createClient();
-    const { data: authData, error: authError } = await supabase.auth.getUser();
+    const { data: authData, error: authError } = await getSessionUser(supabase);
     if (authError || !authData.user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-    const body = (await request.json()) as AnswerPayload;
+    const read = await readJsonObject(request);
+    if (read.error) return read.error;
+    const body = read.body as AnswerPayload;
     const itemId = typeof body.itemId === 'string' ? body.itemId : '';
     const selectedOption =
       typeof body.selectedOption === 'string' ? body.selectedOption.trim().toUpperCase() : '';

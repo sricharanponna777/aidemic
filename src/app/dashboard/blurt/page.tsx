@@ -174,7 +174,7 @@ export default function BlurtPage() {
       if (userId) {
         const supabase = createClient();
         const weaknessTags = [...(data.missed ?? []), ...(data.misconceptions ?? [])].slice(0, 12);
-        await supabase.from('exam_practice_attempts').insert({
+        const { error: saveError } = await supabase.from('exam_practice_attempts').insert({
           user_id: userId,
           subject: selectedSubject.subject,
           exam_board: selectedSubject.exam_board,
@@ -185,6 +185,8 @@ export default function BlurtPage() {
           weakness_analysis: data.missed ?? [],
           attempt_mode: 'blurt',
         });
+        // The review is still shown; say so rather than let it vanish from history unnoticed.
+        if (saveError) setError('Your review is below, but it could not be saved to your history.');
       }
     } catch {
       setError('Network error while reviewing your recall.');

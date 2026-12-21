@@ -1,10 +1,12 @@
 import { NextResponse } from 'next/server';
 import { readExamBody } from '@/lib/ai/readExamBody';
 import { createClient } from '@/lib/supabase-server';
+import { getSessionUser } from '@/lib/sessionUser';
 import { getOrSetCache } from '@/lib/redis';
 import { OPENAI_DEFAULT_BASE_URL, buildAIHeaders, getAIConfig, getMissingHostedKeyError } from '@/lib/ai/config';
-import { AI_DAILY_LIMITS, checkAiRateLimit } from '@/lib/ai/rateLimit';
+import { checkAiRateLimit } from '@/lib/ai/rateLimit';
 import { createStageTimer, type StageTimer } from '@/lib/ai/timing';
+import { dropCrossPartRepeats, evenParts, partInstruction, partSize } from '@/lib/ai/parts';
 import {
   extractFromResponsesBody,
   extractJsonWithCoercer,
@@ -14,7 +16,7 @@ import {
 } from '@/lib/ai/json';
 import { getMajorTopicsForQualification, getQualificationTopicError } from '@/lib/ai/majorTopics';
 import { normalizeMathNotation } from '@/lib/ai/math';
-import { cleanText, dedupe, extractFigureUrls, isChartPlottingTopic, isDataAnalysisObjective, isDiagramCompletionTopic, MAX_AI_ERROR_TEXT, safe, sanitizeFigureUrl, txt } from '@/lib/ai/text';
+import { cleanText, dedupe, extractFigureUrls, isChartPlottingTopic, isDataAnalysisObjective, isDiagramCompletionTopic, safe, sanitizeFigureUrl, txt } from '@/lib/ai/text';
 import { normalizePlotSpec, PLOT_SPEC_JSON_SCHEMA } from '@/lib/ai/plotSpec';
 import { DIAGRAM_SPEC_JSON_SCHEMA } from '@/lib/ai/diagramSpec';
 import { buildDiagramTemplateCatalog, DIAGRAM_TEMPLATE_JSON_SCHEMA, normalizeDiagramTemplateSelection, resolveDiagramSpec } from '@/lib/ai/diagramTemplate';
@@ -96,7 +98,24 @@ const MIN_QUESTIONS = 1;
 const MAX_QUESTIONS = 20;
 const MIN_MARK_VALUE = 1;
 const MAX_MARK_VALUE = 40;
-const GENERATION_MAX_OUTPUT_TOKENS = 6000;
+/**
+ * Output budget for one generation call. A plain question takes ~300 tokens; plot and
+ * diagram specs and long mark schemes take more, and source material shares the budget.
+ * The fixed 6,000 this replaces fitted 19 questions and cut off 20 -- the UI maximum --
+ * every time: 2 of 2 such jobs in production failed after ~85 s. It stays the floor, so
+ * a small batch (a mock's five, an English Language paper with its extracts) gets no
+ * less room than before.
+ */
+export const generationTokenBudget = (questionCount: number) =>
+  Math.min(16_000, Math.max(6_000, 1_500 + 600 * Math.max(1, questionCount)));
+
+/** The provider stopped at the output limit: the JSON is incomplete, and resending the
+ *  same request would only stop at the same place. */
+class GenerationTruncatedError extends Error {
+  constructor() {
+    super('The AI response was cut off at its output limit.');
+  }
+}
 /** The requested count is a target: normalisation discards malformed items and
  *  dedup drops repeats, so short sets are backfilled for up to this many rounds. */
 const MAX_BACKFILL_ROUNDS = 3;
@@ -187,7 +206,8 @@ async function getDifficultyNote(
     .limit(DIFFICULTY_LOOKBACK);
 
   if (payload.topic) {
-    query = query.ilike('topic', payload.topic);
+    // A case-insensitive equality: '%' and '_' in a topic are literal characters, not wildcards.
+    query = query.ilike('topic', payload.topic.replace(/[\\%_]/g, (char) => `\\${char}`));
   }
 
   const { data, error } = await query;
@@ -281,11 +301,14 @@ const extractQuestionsFromResponsesBody = (body: OpenAIResponseBody): GeneratedE
   return extractFromResponsesBody(body, coerceGeneratedQuestions, extractJson);
 };
 
+/** Set on a request that writes one slice of a larger set alongside the others (aiGenerateInParts). */
+type QuestionSetPart = { index: number; of: number; total: number };
+
 const normalizePayload = (raw: GenerateQuestionsPayload, assignedMarks = false) => {
   const topic = txt(raw.topic || '', 200);
   const subtopic = txt(raw.subtopic || '', 200);
   const learningObjective = txt(raw.learningObjective || '', 300);
-  const subject = txt((raw.subject || '').toLowerCase(), 60);
+  const subject = txt(typeof raw.subject === 'string' ? raw.subject.toLowerCase() : '', 60);
   const requestedAllowPlot = raw.allowPlot !== false;
   const requestedAllowDiagram = raw.allowDiagram === true;
 
@@ -310,8 +333,12 @@ const normalizePayload = (raw: GenerateQuestionsPayload, assignedMarks = false) 
     // Same server-side gate posture for interactive diagram-completion questions (sciences only).
     allowDiagram: requestedAllowDiagram && isDiagramCompletionTopic(subject, topic, subtopic, learningObjective),
     useOnlineResources: raw.useOnlineResources !== false,
+    part: null as QuestionSetPart | null,
   };
 };
+
+/** How many plot (or diagram) questions buildPrompt mandates in a request for `count`. */
+const mandatedVisualCount = (count: number) => Math.max(1, Math.min(2, Math.round(count * 0.2)));
 
 const textFromUnknown = (value: unknown) => {
   if (typeof value === 'string') return value;
@@ -768,14 +795,18 @@ const buildPrompt = (
       ? 'This is a data-analysis focused session: at least half of the generated questions must present a small, realistic data set as a markdown table (| col | col |) that the student must read, calculate from, or interpret (e.g. rates, means, percentages, trends). Do not make every question purely descriptive or recall-based.'
       : '',
     payload.allowPlot
-      ? `MANDATORY: exactly ${Math.max(1, Math.min(2, Math.round(payload.questionCount * 0.2)))} of the ${payload.questionCount} questions in this set MUST have questionType="plot" with a fully populated plotSpec — this is a hard requirement, not optional. Choose the chart type genuinely implied by the topic/subtopic (e.g. "Scatter graphs and lines of best fit" → chartType="scatter"; "histograms with unequal class widths" → chartType="histogram"; "box plots" → chartType="boxPlot"). Do not skip this requirement.`
+      ? `MANDATORY: exactly ${mandatedVisualCount(payload.questionCount)} of the ${payload.questionCount} questions in this set MUST have questionType="plot" with a fully populated plotSpec — this is a hard requirement, not optional. Choose the chart type genuinely implied by the topic/subtopic (e.g. "Scatter graphs and lines of best fit" → chartType="scatter"; "histograms with unequal class widths" → chartType="histogram"; "box plots" → chartType="boxPlot"). Do not skip this requirement.`
       : '',
     payload.allowDiagram
-      ? `MANDATORY: at least ${Math.max(1, Math.min(2, Math.round(payload.questionCount * 0.2)))} of the ${payload.questionCount} questions MUST have questionType="diagram" (an unfinished diagram for the student to complete). Prefer a matching diagramTemplate from the catalog above; fall back to freehand diagramSpec (kind="structural" for processes/relationships, kind="pictorial" only for simple recognizable labelled structures) only when no template fits. Do not skip this requirement.`
+      ? `MANDATORY: at least ${mandatedVisualCount(payload.questionCount)} of the ${payload.questionCount} questions MUST have questionType="diagram" (an unfinished diagram for the student to complete). Prefer a matching diagramTemplate from the catalog above; fall back to freehand diagramSpec (kind="structural" for processes/relationships, kind="pictorial" only for simple recognizable labelled structures) only when no template fits. Do not skip this requirement.`
       : '',
     payload.paper ? `${payload.paper}. Only include content that is assessed on this paper of the specification, not content exclusive to another paper.` : '',
     payload.prompt ? `Prompt requirements: ${payload.prompt}` : '',
     figureUrls.length > 0 ? `Figure URLs:\n${figureUrls.map((url, i) => `${i + 1}. ${url}`).join('\n')}` : '',
+    payload.part
+      ? partInstruction(payload.part, payload.questionCount) +
+        (payload.part.index > 0 ? ' Leave sourceMaterial as an empty string and make every question self-contained.' : '')
+      : '',
   ]
     .filter(Boolean)
     .join('\n\n');
@@ -787,7 +818,8 @@ const buildResponsesBody = (
   config: ReturnType<typeof getAIConfig>,
   system: string,
   user: string,
-  useWebSearch: boolean
+  useWebSearch: boolean,
+  maxTokens: number
 ) => {
   const body: Record<string, unknown> = {
     model: config.model,
@@ -799,10 +831,7 @@ const buildResponsesBody = (
     text: { format: { type: 'json_schema', name: 'mixed_exam_questions', schema: SCHEMA, strict: true } },
   };
 
-  body.max_output_tokens = GENERATION_MAX_OUTPUT_TOKENS;
-  if (config.isOpenRouter && config.isGemini) {
-    body.thinking = { type: 'disabled' };
-  }
+  body.max_output_tokens = maxTokens;
 
   if (useWebSearch) {
     body.tools = config.isOpenRouter
@@ -836,21 +865,24 @@ const requestResponses = async (
   config: ReturnType<typeof getAIConfig>,
   system: string,
   user: string,
-  useWebSearch: boolean
+  useWebSearch: boolean,
+  maxTokens: number
 ) => {
   const commonHeaders = buildAIHeaders(config);
   const response = await fetch(`${config.baseUrl}/responses`, {
     method: 'POST',
     headers: commonHeaders,
-    body: JSON.stringify(buildResponsesBody(config, system, user, useWebSearch)),
+    body: JSON.stringify(buildResponsesBody(config, system, user, useWebSearch, maxTokens)),
   });
 
   if (!response.ok) {
     return { parsed: null, errorText: await response.text() };
   }
 
-  const body = (await response.json()) as OpenAIResponseBody;
+  const body = (await response.json().catch(() => null)) as (OpenAIResponseBody & { status?: string }) | null;
+  if (!body) return { parsed: null, errorText: 'The provider returned an unreadable response.' };
   const parsed = extractQuestionsFromResponsesBody(body);
+  if (!parsed && body.status === 'incomplete') throw new GenerationTruncatedError();
   if (!parsed) {
     console.warn('[generate-questions] Invalid question JSON from /responses', {
       outputItems: body.output?.length, characters: body.output_text?.length,
@@ -865,7 +897,8 @@ const requestChatFallback = async (
   system: string,
   user: string,
   responsesErrorText: string,
-  useWebSearch: boolean
+  useWebSearch: boolean,
+  maxTokens: number
 ) => {
   const commonHeaders = buildAIHeaders(config);
   const tools =
@@ -889,7 +922,7 @@ const requestChatFallback = async (
     body: JSON.stringify({
       model: config.model,
       temperature: 0.7,
-      max_tokens: GENERATION_MAX_OUTPUT_TOKENS,
+      max_tokens: maxTokens,
       messages: [
         { role: 'system', content: system },
         { role: 'user', content: user },
@@ -902,11 +935,16 @@ const requestChatFallback = async (
   });
 
   if (!chatResponse.ok) {
-    const chatErrorText = await chatResponse.text();
-    throw new Error(`AI request failed. /responses: ${responsesErrorText} | /chat/completions: ${chatErrorText}`);
+    // Provider error text stays in the server log; job rows and responses show a plain message.
+    console.error('[generate-questions] provider error', {
+      responses: responsesErrorText.slice(0, 600),
+      chatStatus: chatResponse.status,
+      chat: (await chatResponse.text()).slice(0, 600),
+    });
+    throw new Error('The AI provider could not generate questions. Please try again.');
   }
 
-  const chatBody = (await chatResponse.json()) as ChatCompletionsResponseBody;
+  const chatBody = (await chatResponse.json().catch(() => ({}))) as ChatCompletionsResponseBody;
   const firstMessage = chatBody.choices?.[0]?.message;
   const parsedField = tryExtractFromUnknown(firstMessage?.parsed);
   if (parsedField) return parsedField;
@@ -927,6 +965,7 @@ const requestChatFallback = async (
       finishReason: chatBody.choices?.[0]?.finish_reason,
       characters: textContent.length,
     });
+    if (chatBody.choices?.[0]?.finish_reason === 'length') throw new GenerationTruncatedError();
     throw new Error('AI chat/completions response was not valid question JSON.');
   }
   return parsed;
@@ -938,6 +977,7 @@ const aiGenerate = async (
   difficultyNote: string = ''
 ): Promise<AIQuestionResult> => {
   const config = getAIConfig();
+  const maxTokens = generationTokenBudget(payload.questionCount);
   const canUseWebSearch =
     payload.useOnlineResources &&
     ((config.isOpenAIHosted && config.baseUrl === OPENAI_DEFAULT_BASE_URL) || config.isOpenRouter);
@@ -947,38 +987,144 @@ const aiGenerate = async (
   if (config.isOpenRouter) {
     if (canUseWebSearch) {
       try {
-        const generated = await requestChatFallback(config, system, user, '', true);
+        const generated = await requestChatFallback(config, system, user, '', true, maxTokens);
         return { generated, usedOnlineResources: true, onlineLookupFailed: false, onlineLookupReason: '' };
-      } catch {
+      } catch (err) {
+        // A reply cut off at the output limit is about its size, not web search: the same
+        // request without search stops at the same place (twice ~40 s, then a failed job).
+        if (err instanceof GenerationTruncatedError) throw err;
         const fallbackPrompt = buildPrompt(payload, figureUrls, false, difficultyNote);
-        const generated = await requestChatFallback(config, fallbackPrompt.system, fallbackPrompt.user, '', false);
+        const generated = await requestChatFallback(config, fallbackPrompt.system, fallbackPrompt.user, '', false, maxTokens);
         return { generated, usedOnlineResources: false, onlineLookupFailed: true, onlineLookupReason: 'Web search failed.' };
       }
     }
-    const generated = await requestChatFallback(config, system, user, '', false);
+    const generated = await requestChatFallback(config, system, user, '', false, maxTokens);
     return { generated, usedOnlineResources: false, onlineLookupFailed: false, onlineLookupReason: '' };
   }
 
   if (canUseWebSearch) {
-    const webResponse = await requestResponses(config, system, user, true);
+    const webResponse = await requestResponses(config, system, user, true, maxTokens);
     if (webResponse.parsed) {
       return { generated: webResponse.parsed, usedOnlineResources: true, onlineLookupFailed: false, onlineLookupReason: '' };
     }
     const fallbackPrompt = buildPrompt(payload, figureUrls, false, difficultyNote);
-    const fallbackResponse = await requestResponses(config, fallbackPrompt.system, fallbackPrompt.user, false);
+    const fallbackResponse = await requestResponses(config, fallbackPrompt.system, fallbackPrompt.user, false, maxTokens);
     if (fallbackResponse.parsed) {
-      return { generated: fallbackResponse.parsed, usedOnlineResources: false, onlineLookupFailed: true, onlineLookupReason: txt(webResponse.errorText || 'Provider rejected web search.', 300) };
+      return { generated: fallbackResponse.parsed, usedOnlineResources: false, onlineLookupFailed: true, onlineLookupReason: 'Provider rejected web search.' };
     }
-    const chatGenerated = await requestChatFallback(config, fallbackPrompt.system, fallbackPrompt.user, fallbackResponse.errorText || webResponse.errorText, false);
-    return { generated: chatGenerated, usedOnlineResources: false, onlineLookupFailed: true, onlineLookupReason: txt(webResponse.errorText || 'Provider rejected web search.', 300) };
+    const chatGenerated = await requestChatFallback(config, fallbackPrompt.system, fallbackPrompt.user, fallbackResponse.errorText || webResponse.errorText, false, maxTokens);
+    return { generated: chatGenerated, usedOnlineResources: false, onlineLookupFailed: true, onlineLookupReason: 'Provider rejected web search.' };
   }
 
-  const response = await requestResponses(config, system, user, false);
+  const response = await requestResponses(config, system, user, false, maxTokens);
   if (response.parsed) {
     return { generated: response.parsed, usedOnlineResources: false, onlineLookupFailed: false, onlineLookupReason: '' };
   }
-  const chatGenerated = await requestChatFallback(config, system, user, response.errorText, false);
+  const chatGenerated = await requestChatFallback(config, system, user, response.errorText, false, maxTokens);
   return { generated: chatGenerated, usedOnlineResources: false, onlineLookupFailed: false, onlineLookupReason: '' };
+};
+
+const mergeAIResults = (results: AIQuestionResult[]): AIQuestionResult => ({
+  generated: {
+    questions: results.flatMap((result) => (Array.isArray(result.generated.questions) ? result.generated.questions : [])),
+    sourceMaterial: results.map((result) => result.generated.sourceMaterial).find(Boolean),
+  },
+  usedOnlineResources: results.some((result) => result.usedOnlineResources),
+  onlineLookupFailed: results.some((result) => result.onlineLookupFailed),
+  onlineLookupReason: results.map((result) => result.onlineLookupReason).find(Boolean) ?? '',
+});
+
+/**
+ * Generate `payload.questionCount` questions. A reply cut off at the output limit is split
+ * in two and both halves run at once, rather than resending the same request to stop at
+ * the same place.
+ *
+ * Only a free-form request can be halved. A mock's prompt numbers its slots with their
+ * marks, and an English Language paper is one fixed sequence over shared extracts; half the
+ * count against the whole plan would misalign every question after the split. Those throw
+ * the truncation to their caller, and a mock batch retries itself.
+ */
+const aiGenerateSplitting = async (
+  payload: ReturnType<typeof normalizePayload>,
+  figureUrls: string[],
+  difficultyNote: string = '',
+  splittable = true
+): Promise<AIQuestionResult> => {
+  try {
+    return await aiGenerate(payload, figureUrls, difficultyNote);
+  } catch (err) {
+    if (!splittable || !(err instanceof GenerationTruncatedError) || payload.questionCount < 2) throw err;
+    const first = Math.ceil(payload.questionCount / 2);
+    const halves = await Promise.all(
+      [first, payload.questionCount - first].map((questionCount) =>
+        aiGenerateSplitting({ ...payload, questionCount }, figureUrls, difficultyNote)
+      )
+    );
+    return mergeAIResults(halves);
+  }
+};
+
+/** Questions per request when a set is written in parts. Generation time grows with the
+ *  length of the reply, so parts of this size run side by side finish in about one part's time. */
+const QUESTIONS_PER_PART = 4;
+/** Up to this many questions, a set is one request. On the production model (it thinks before
+ *  it answers, a fixed cost per request) parts left 10 questions at ~18 s while tripling the
+ *  prompt cost, but took 20 from 27 s to 15 s (median of 3 runs each, 21 December 2026). */
+const SINGLE_REQUEST_UP_TO = 10;
+
+/**
+ * Generate a free-form set of more than SINGLE_REQUEST_UP_TO questions as parts of at most
+ * QUESTIONS_PER_PART requested at once, instead of one long reply: 20 questions took ~85 s
+ * and then failed in production.
+ * Each part is told which slice of the content it covers so parts do not write the same
+ * questions; exact repeats are still dropped by appendUniqueQuestions, and any shortfall is
+ * backfilled by the caller.
+ *
+ * - Only the first part searches the web; the others would fetch the same pages again.
+ * - Only the first part may write shared sourceMaterial, because the merged set shows one.
+ * - The plot and diagram quotas buildPrompt mandates per request are spread across parts, so
+ *   the set gets what one request would have asked for rather than one per part.
+ * - A part that fails is logged and left to the backfill; the set fails only if every part does.
+ */
+const aiGenerateInParts = async (
+  payload: ReturnType<typeof normalizePayload>,
+  figureUrls: string[],
+  difficultyNote: string
+): Promise<AIQuestionResult> => {
+  const sizes =
+    payload.questionCount > SINGLE_REQUEST_UP_TO ? evenParts(payload.questionCount, partSize(QUESTIONS_PER_PART)) : [payload.questionCount];
+  if (sizes.length === 1) return aiGenerateSplitting(payload, figureUrls, difficultyNote);
+  const plots = payload.allowPlot ? mandatedVisualCount(payload.questionCount) : 0;
+  const diagrams = payload.allowDiagram ? mandatedVisualCount(payload.questionCount) : 0;
+  const settled = await Promise.allSettled(
+    sizes.map((questionCount, index) =>
+      aiGenerateSplitting(
+        {
+          ...payload,
+          questionCount,
+          useOnlineResources: payload.useOnlineResources && index === 0,
+          allowPlot: index < plots,
+          allowDiagram: index >= sizes.length - diagrams,
+          part: { index, of: sizes.length, total: payload.questionCount },
+        },
+        figureUrls,
+        difficultyNote
+      )
+    )
+  );
+  const results = settled.flatMap((outcome) => (outcome.status === 'fulfilled' ? [outcome.value] : []));
+  const failures = settled.flatMap((outcome) => (outcome.status === 'rejected' ? [outcome.reason] : []));
+  if (results.length === 0) throw failures[0];
+  if (failures.length > 0) {
+    console.warn('[generate-questions] parts failed; the backfill replaces them', failures.map(String));
+  }
+  // A question one part wrote in other words from another's is dropped here, and the
+  // backfill writes a fresh one: on the production model 2 of 6 sets had such a pair.
+  const perPart = results.map((result) => (Array.isArray(result.generated.questions) ? result.generated.questions : []));
+  const kept = dropCrossPartRepeats(perPart, (question) => (question && typeof question.question === 'string' ? question.question : ''));
+  const dropped = perPart.reduce((sum, questions, index) => sum + questions.length - kept[index].length, 0);
+  if (dropped > 0) console.warn(`[generate-questions] dropped ${dropped} question(s) repeated across parts`);
+  return mergeAIResults(results.map((result, index) => ({ ...result, generated: { ...result.generated, questions: kept[index] } })));
 };
 
 const aiBackfillQuestions = async (
@@ -1004,9 +1150,11 @@ const aiBackfillQuestions = async (
     `Generate exactly ${missingCount} additional usable question(s). Each item must include usable question text, marks, markScheme, modelAnswer, and MCQ option data when questionType is "mcq".`,
   ].join('\n\n');
 
-  const responsesResult = await requestResponses(config, system, backfillUser, false);
+  const maxTokens = generationTokenBudget(missingCount);
+  if (config.isOpenRouter) return requestChatFallback(config, system, backfillUser, '', false, maxTokens);
+  const responsesResult = await requestResponses(config, system, backfillUser, false, maxTokens);
   if (responsesResult.parsed) return responsesResult.parsed;
-  return requestChatFallback(config, system, backfillUser, responsesResult.errorText, false);
+  return requestChatFallback(config, system, backfillUser, responsesResult.errorText, false, maxTokens);
 };
 
 const appendUniqueQuestions = (
@@ -1150,6 +1298,57 @@ export const isGenerationFailure = (
 ): result is GenerationFailure => 'error' in result;
 
 /**
+ * The checks that need no model call. `curatedTopic` is true when the topic matched this
+ * qualification's curated topic list -- the same thing the AI specification check confirms.
+ */
+function checkPayload(
+  payload: ReturnType<typeof normalizePayload>,
+  isMock: boolean
+): { problem: GenerationFailure | null; curatedTopic: boolean } {
+  const fail = (error: string) => ({ problem: { error, status: 400 }, curatedTopic: false });
+  if (!payload.examBoard || !SUPPORTED_EXAM_BOARDS.includes(payload.examBoard)) {
+    return fail(`Exam board must be one of: ${SUPPORTED_EXAM_BOARDS_LABEL}.`);
+  }
+  if (!payload.examType || !SUPPORTED_EXAM_TYPES.includes(payload.examType)) {
+    return fail(`Qualification must be one of: ${SUPPORTED_EXAM_TYPES_LABEL}.`);
+  }
+  if (!payload.subject || !SUPPORTED_SUBJECTS.includes(payload.subject as SupportedSubject)) {
+    return fail(`Subject must be one of: ${SUPPORTED_SUBJECTS.join(', ')}.`);
+  }
+  // UK English Language practice is built around the AQA papers. Other countries have a
+  // single board of their own, so the restriction must not apply to them.
+  if (payload.subject === 'english language' && isUkQualification(payload.examType) && payload.examBoard !== 'aqa') {
+    return fail('UK English Language practice currently supports AQA only.');
+  }
+  if (isMock || getEnglishLanguagePaper(payload) || !payload.topic) return { problem: null, curatedTopic: false };
+
+  const allowedTopics = getMajorTopicsForQualification({
+    subject: payload.subject,
+    examBoard: payload.examBoard,
+    examType: payload.examType,
+    specification: payload.specification,
+  });
+  const topicError = getQualificationTopicError(payload.topic, allowedTopics);
+  if (topicError) return fail(topicError);
+  const relevanceError = getTopicRelevanceError({
+    topic: payload.topic,
+    subject: payload.subject,
+    examBoard: payload.examBoard,
+    examType: payload.examType,
+    specification: payload.specification,
+  });
+  if (relevanceError) return fail(relevanceError);
+  return { problem: null, curatedTopic: allowedTopics.length > 0 };
+}
+
+/**
+ * Refuses, without a model call, any request generation itself would refuse. Callers run it
+ * before charging the daily AI quota, so a rejected request costs nothing.
+ */
+export const checkQuestionRequest = (raw: GenerateQuestionsPayload): GenerationFailure | null =>
+  checkPayload(normalizePayload(raw), false).problem;
+
+/**
  * Generate a validated question set.
  *
  * Split out of `POST` so the background job route can run exactly the same
@@ -1184,43 +1383,9 @@ export async function generateQuestionSet(
     }
   }
 
-  if (!payload.examBoard || !SUPPORTED_EXAM_BOARDS.includes(payload.examBoard)) {
-    return { error: `Exam board must be one of: ${SUPPORTED_EXAM_BOARDS_LABEL}.`, status: 400 };
-  }
-  if (!payload.examType || !SUPPORTED_EXAM_TYPES.includes(payload.examType)) {
-    return { error: `Qualification must be one of: ${SUPPORTED_EXAM_TYPES_LABEL}.`, status: 400 };
-  }
-  if (!payload.subject || !SUPPORTED_SUBJECTS.includes(payload.subject as SupportedSubject)) {
-    return { error: `Subject must be one of: ${SUPPORTED_SUBJECTS.join(', ')}.`, status: 400 };
-  }
-  // UK English Language practice is built around the AQA papers. Other countries have a
-  // single board of their own, so the restriction must not apply to them.
-  if (payload.subject === 'english language' && isUkQualification(payload.examType) && payload.examBoard !== 'aqa') {
-    return { error: 'UK English Language practice currently supports AQA only.', status: 400 };
-  }
+  const { problem, curatedTopic } = checkPayload(payload, !!ctx.mockPlan);
+  if (problem) return problem;
   const englishLanguagePaper = getEnglishLanguagePaper(payload);
-  if (!ctx.mockPlan && !englishLanguagePaper && payload.topic) {
-    const allowedTopics = getMajorTopicsForQualification({
-      subject: payload.subject,
-      examBoard: payload.examBoard,
-      examType: payload.examType,
-      specification: payload.specification,
-    });
-    const topicError = getQualificationTopicError(payload.topic, allowedTopics);
-    if (topicError) {
-      return { error: topicError, status: 400 };
-    }
-    const relevanceError = getTopicRelevanceError({
-      topic: payload.topic,
-      subject: payload.subject,
-      examBoard: payload.examBoard,
-      examType: payload.examType,
-      specification: payload.specification,
-    });
-    if (relevanceError) {
-      return { error: relevanceError, status: 400 };
-    }
-  }
   if (englishLanguagePaper) {
     payload.questionCount = englishLanguagePaper === 'paper1' ? 8 : 5;
     payload.allowMcq = englishLanguagePaper === 'paper1';
@@ -1233,30 +1398,40 @@ export async function generateQuestionSet(
     return { error: missingKeyError, status: 500 };
   }
 
-  // AI spec validation — skip for English Language (fixed paper formats have their own logic)
-  if (!ctx.mockPlan && !englishLanguagePaper) {
-    onStage('validating');
-    const specCheck = await timer.step('specValidationMs', () =>
-      cachedValidateTopicWithAI({
-        topic: payload.topic,
-        subject: payload.subject,
-        examBoard: payload.examBoard,
-        examType: payload.examType,
-        specification: payload.specification,
-      })
-    );
-    if (!specCheck.valid) {
-      return { error: specCheck.reason, status: 400 };
-    }
+  // AI spec validation -- skipped for English Language (fixed paper formats have their own
+  // logic), for mocks, and for a topic just matched against this qualification's curated
+  // list, which is exactly what the model call would confirm. Its cache is per serverless
+  // instance, so it mostly missed and cost a model call on nearly every request.
+  // The difficulty note is an independent read, so the two run side by side.
+  const needsSpecCheck = !ctx.mockPlan && !englishLanguagePaper && !curatedTopic;
+  if (needsSpecCheck) onStage('validating');
+  const [specCheck, difficultyNote] = await Promise.all([
+    needsSpecCheck
+      ? timer.step('specValidationMs', () =>
+          cachedValidateTopicWithAI({
+            topic: payload.topic,
+            subject: payload.subject,
+            examBoard: payload.examBoard,
+            examType: payload.examType,
+            specification: payload.specification,
+          })
+        )
+      : Promise.resolve({ valid: true, reason: '' }),
+    ctx.mockPlan ? Promise.resolve('') : timer.step('difficultyNoteMs', () => getDifficultyNote(supabase, userId, payload)),
+  ]);
+  if (!specCheck.valid) {
+    return { error: specCheck.reason, status: 400 };
   }
 
   const figureUrls = dedupe([payload.figureUrl, ...extractFigureUrls(payload.prompt)].filter(Boolean)).slice(0, 8);
   const warnings: string[] = [];
 
-  const difficultyNote = ctx.mockPlan ? '' : await timer.step('difficultyNoteMs', () => getDifficultyNote(supabase, userId, payload));
-
   onStage('generating');
-  const aiResult = await timer.step('aiGenerateMs', () => aiGenerate(payload, figureUrls, difficultyNote));
+  const aiResult = await timer.step('aiGenerateMs', () =>
+    ctx.mockPlan || englishLanguagePaper
+      ? aiGenerateSplitting(payload, figureUrls, difficultyNote, false)
+      : aiGenerateInParts(payload, figureUrls, difficultyNote)
+  );
   if (aiResult.onlineLookupFailed) {
     warnings.push(
       `Online resource lookup was unavailable, so marks were chosen without live source lookup.${aiResult.onlineLookupReason ? ` ${aiResult.onlineLookupReason}` : ''}`
@@ -1350,14 +1525,14 @@ export async function POST(request: Request) {
   const timer = createStageTimer('generate-questions');
   try {
     const supabase = await createClient();
-    const { data: authData, error: authError } = await timer.step('authMs', () => supabase.auth.getUser());
+    const { data: authData, error: authError } = await timer.step('authMs', () => getSessionUser(supabase));
     if (authError || !authData.user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
     const rawBody = await readExamBody(request);
     if (!rawBody) return NextResponse.json({ error: 'Invalid question request.' }, { status: 400 });
-    const { allowed } = await timer.step('rateLimitMs', () =>
-      checkAiRateLimit(supabase, AI_DAILY_LIMITS.generateQuestions)
-    );
+    const problem = checkQuestionRequest(rawBody);
+    if (problem) return NextResponse.json({ error: problem.error }, { status: problem.status });
+    const { allowed } = await timer.step('rateLimitMs', () => checkAiRateLimit(supabase, 'generateQuestions'));
     if (!allowed) return NextResponse.json({ error: 'Daily AI usage limit reached. Try again tomorrow.' }, { status: 429 });
 
     const result = await generateQuestionSet(rawBody, { supabase, userId: authData.user.id, timer });
@@ -1372,6 +1547,7 @@ export async function POST(request: Request) {
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Failed to generate questions.';
     timer.done({ failed: true, error: message.slice(0, 200) });
-    return NextResponse.json({ error: txt(message, MAX_AI_ERROR_TEXT) }, { status: 500 });
+    console.error('[generate-questions] failed', err);
+    return NextResponse.json({ error: 'Failed to generate questions. Please try again.' }, { status: 500 });
   }
 }

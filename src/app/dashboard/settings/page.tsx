@@ -106,6 +106,13 @@ export default function Settings() {
     const trimmedFirstName = firstName.trim();
     const trimmedLastName = lastName.trim();
     const trimmedUsername = username.trim();
+    // The same rule the database enforces (user_profiles_username_format): an empty
+    // username used to save, and then blocked the next person who cleared theirs.
+    if (!/^[A-Za-z0-9_]{3,20}$/.test(trimmedUsername)) {
+      setProfileError("Usernames are 3-20 letters, numbers or underscores.");
+      setIsProfileSaving(false);
+      return;
+    }
     const { error } = await supabase
       .from("user_profiles")
       .update({
@@ -270,6 +277,7 @@ export default function Settings() {
                 type="text"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
+                required
                 pattern="[a-zA-Z0-9_]{3,20}"
                 title="3-20 characters: letters, numbers, and underscores only"
                 className={fieldStyles()}

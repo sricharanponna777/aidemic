@@ -27,7 +27,9 @@ export const SESSION_LABELS: Record<ExamSession, string> = { morning: 'Morning',
  * one sitting. A paper the student already saved is never hidden, even past that count.
  */
 export const paperNumbers = (specPaperCount: number, saved: SubjectPaper[] = []): number[] => {
-  const highest = Math.max(specPaperCount, 1, ...saved.map((paper) => paper.paperNumber));
+  // An unknown count (NaN) made Math.max NaN and the list empty: no paper to date at all.
+  const known = [specPaperCount, ...saved.map((paper) => paper.paperNumber)].filter(Number.isFinite);
+  const highest = Math.max(1, ...known);
   return Array.from({ length: highest }, (_, index) => index + 1);
 };
 

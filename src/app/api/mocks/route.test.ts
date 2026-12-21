@@ -4,7 +4,15 @@ import { POST as mark } from '../ai/mark-answers/route';
 import { newPaper, type Mock } from '@/lib/mocks/model';
 import type { StoredMock } from '@/lib/mocks/server';
 
-const f = vi.hoisted(() => ({ db: { from: vi.fn(), auth: { getUser: vi.fn() } }, award: vi.fn() }));
+const f = vi.hoisted(() => {
+  const getUser = vi.fn();
+  // mark-answers reads the session with getClaims(); answer it from the user getUser is mocked to.
+  const getClaims = vi.fn(async () => {
+    const user = (await getUser())?.data?.user;
+    return user ? { data: { claims: { sub: user.id } }, error: null } : { data: null, error: null };
+  });
+  return { db: { from: vi.fn(), auth: { getUser, getClaims } }, award: vi.fn() };
+});
 vi.mock('@/lib/supabase-server', () => ({ createClient: async () => f.db }));
 vi.mock('@/lib/supabase-admin', () => ({ createAdminClient: () => f.db, tryCreateAdminClient: () => f.db }));
 vi.mock('@/lib/ai/rateLimit', () => ({

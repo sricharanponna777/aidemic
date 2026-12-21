@@ -315,7 +315,13 @@ export default function TeacherClassPage() {
         stats?.avgScore == null ? '' : `${stats.avgScore}%`,
       ];
     });
-    const escapeCsv = (value: string) => (/[",\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value);
+    // Names come from students. A cell starting = + - @ (or a tab or return) is read by
+    // Excel and Sheets as a formula, so "=HYPERLINK(...)" as a name became a live link in
+    // the teacher's export; a leading apostrophe makes it plain text.
+    const escapeCsv = (raw: string) => {
+      const value = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+      return /[",\n\r]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
+    };
     const csv = [header, ...rows].map((row) => row.map(escapeCsv).join(',')).join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);

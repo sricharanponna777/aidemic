@@ -1,5 +1,6 @@
 import { NextResponse, after } from 'next/server';
 import { createClient } from '@/lib/supabase-server';
+import { getSessionUser } from '@/lib/sessionUser';
 import { tryCreateAdminClient } from '@/lib/supabase-admin';
 import { recordBlurtEvidence } from '@/lib/mastery/fromBlurt';
 import { awardXp } from '@/lib/gamification/award';
@@ -11,7 +12,8 @@ import {
   type ChatCompletionsResponseBody,
   type OpenAIResponseBody,
 } from '@/lib/ai/json';
-import { AI_DAILY_LIMITS, checkAiRateLimit } from '@/lib/ai/rateLimit';
+import { checkAiRateLimit } from '@/lib/ai/rateLimit';
+import { readJsonObject } from '@/lib/requestBody';
 import { buildCourseSection, promptSection } from '@/lib/ai/courseContext';
 import { MAX_AI_ERROR_TEXT, txt } from '@/lib/ai/text';
 
@@ -103,13 +105,12 @@ const extractJson = (rawText: string): BlurtResult | null => extractJsonWithCoer
 export async function POST(request: Request) {
   try {
     const supabase = await createClient();
-    const { data: authData, error: authError } = await supabase.auth.getUser();
+    const { data: authData, error: authError } = await getSessionUser(supabase);
     if (authError || !authData.user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-    const { allowed } = await checkAiRateLimit(supabase, AI_DAILY_LIMITS.blurtReview);
-    if (!allowed) return NextResponse.json({ error: 'Daily AI usage limit reached. Try again tomorrow.' }, { status: 429 });
-
-    const rawBody = (await request.json()) as BlurtPayload;
+    const read = await readJsonObject(request);
+    if (read.error) return read.error;
+    const rawBody = read.body as BlurtPayload;
     const subject = txt(rawBody.subject || '', 80);
     const topic = txt(rawBody.topic || '', 160);
     const brainDump = txt(rawBody.brainDump || '', MAX_DUMP_CHARS);
@@ -121,6 +122,9 @@ export async function POST(request: Request) {
     if (brainDump.trim().length < 20) {
       return NextResponse.json({ error: 'Write a bit more before submitting your recall.' }, { status: 400 });
     }
+
+    const { allowed } = await checkAiRateLimit(supabase, 'blurtReview');
+    if (!allowed) return NextResponse.json({ error: 'Daily AI usage limit reached. Try again tomorrow.' }, { status: 429 });
 
     const config = getAIConfig();
     const missingKeyError = getMissingHostedKeyError(config);
@@ -196,11 +200,11 @@ export async function POST(request: Request) {
       });
 
       if (!chatResponse.ok) {
-        const chatErrorText = await chatResponse.text();
-        return NextResponse.json({ error: txt(chatErrorText || 'AI recall review failed.', MAX_AI_ERROR_TEXT) }, { status: 502 });
+        console.error('[blurt-review] provider error', chatResponse.status, (await chatResponse.text()).slice(0, MAX_AI_ERROR_TEXT));
+        return NextResponse.json({ error: 'AI recall review failed. Please try again.' }, { status: 502 });
       }
 
-      const chatBody = (await chatResponse.json()) as ChatCompletionsResponseBody;
+      const chatBody = (await chatResponse.json().catch(() => ({}))) as ChatCompletionsResponseBody;
       result = tryExtractWithCoercer(chatBody.choices?.[0]?.message?.parsed, coerceResult, extractJson);
       if (!result) {
         const content = chatBody.choices?.[0]?.message?.content;
@@ -271,7 +275,7 @@ export async function POST(request: Request) {
       xp,
     });
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Failed to review your recall.';
-    return NextResponse.json({ error: txt(message, MAX_AI_ERROR_TEXT) }, { status: 500 });
+    console.error('[blurt-review] failed', err);
+    return NextResponse.json({ error: 'Failed to review your recall.' }, { status: 500 });
   }
 }

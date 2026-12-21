@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { findSkippedQuestions, indexMarkedAnswers, mergeMarkingReports } from './route';
+import { findSkippedQuestions, indexMarkedAnswers, markingGroups, mergeGroupReports, mergeMarkingReports } from './route';
 
 // The route imports server-only modules at load time; none of them are touched
 // by the pure helper under test.
@@ -79,5 +79,53 @@ describe('mergeMarkingReports', () => {
 
     expect(merged.markedAnswers.map((a) => [a.questionIndex, a.marksAwarded])).toEqual([[1, 2], [3, 1]]);
     expect(findSkippedQuestions(merged, QUESTIONS, ['A', 'x', 'B', 'y']).size).toBe(0);
+  });
+});
+
+// Ten questions, two of them MCQs (4 and 9), as in a typical practice set.
+const TEN = Array.from({ length: 10 }, (_, i) => question(i % 5 === 4 ? 'mcq' : 'open'));
+const ANSWERED = TEN.map((q) => (q.questionType === 'mcq' ? 'A' : 'written'));
+
+describe('markingGroups', () => {
+  it('splits only the model-marked questions, in order, into groups of at most four', () => {
+    expect(markingGroups(TEN).map((group) => [...group])).toEqual([[0, 1, 2, 3], [5, 6, 7, 8]]);
+    expect(markingGroups(QUESTIONS).map((group) => [...group])).toEqual([[1, 3]]);
+    expect(markingGroups(Array.from({ length: 9 }, () => question('open'))).map((group) => group.size)).toEqual([3, 3, 3]);
+  });
+});
+
+describe('mergeGroupReports', () => {
+  const groups = markingGroups(TEN);
+
+  it('resolves each group onto its own questions, even when a group renumbered from zero', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const merged = mergeGroupReports(
+      [report([answer(0, 1), answer(1, 2), answer(2, 0), answer(3, 1)]), report([5, 6, 7, 8].map((i) => answer(i, 2)))],
+      groups,
+      TEN
+    );
+    warn.mockRestore();
+    expect(merged.markedAnswers.map((a) => [a.questionIndex, a.marksAwarded])).toEqual([
+      [0, 1], [1, 2], [2, 0], [3, 1], [5, 2], [6, 2], [7, 2], [8, 2],
+    ]);
+    expect(findSkippedQuestions(merged, TEN, ANSWERED).size).toBe(0);
+  });
+
+  it('leaves a failed group to the skipped-question retry', () => {
+    const merged = mergeGroupReports([report([0, 1, 2, 3].map((i) => answer(i, 2))), null], groups, TEN);
+    expect([...findSkippedQuestions(merged, TEN, ANSWERED)]).toEqual([5, 6, 7, 8]);
+  });
+
+  it('joins the summaries and keeps every group\'s first piece of advice', () => {
+    const merged = mergeGroupReports(
+      [
+        { ...report([]), summary: 'Definitions were secure.', gradeBoostAdvice: ['Learn the equation.', 'Use units.', 'Practise six-markers.'] },
+        { ...report([]), summary: 'Explanations lacked a linked reason.', gradeBoostAdvice: ['Link each point to the question.', 'Use units.'] },
+      ],
+      groups,
+      TEN
+    );
+    expect(merged.summary).toBe('Definitions were secure. Explanations lacked a linked reason.');
+    expect(merged.gradeBoostAdvice).toEqual(['Learn the equation.', 'Link each point to the question.', 'Use units.', 'Practise six-markers.']);
   });
 });

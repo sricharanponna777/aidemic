@@ -1,10 +1,12 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase-server';
+import { getSessionUser } from '@/lib/sessionUser';
 import { buildAIHeaders, getAIConfig, getMissingHostedKeyError } from '@/lib/ai/config';
 import { getExamTypeLabel } from '@/lib/ai/qualifications';
 import { extractChatMessageText, type ChatCompletionsResponseBody } from '@/lib/ai/json';
-import { AI_DAILY_LIMITS, checkAiRateLimit } from '@/lib/ai/rateLimit';
+import { checkAiRateLimit } from '@/lib/ai/rateLimit';
 import { cleanText } from '@/lib/ai/text';
+import { readJsonObject } from '@/lib/requestBody';
 
 type ChatRole = 'user' | 'assistant';
 
@@ -25,9 +27,9 @@ type StudyChatPayload = {
 const txt = (value: string, length: number) =>
   cleanText(value, length);
 
-const normalizeMessages = (messages: StudyChatMessage[] = []) =>
-  messages
-    .filter((message) => message.role === 'user' || message.role === 'assistant')
+const normalizeMessages = (messages: unknown) =>
+  (Array.isArray(messages) ? (messages as StudyChatMessage[]) : [])
+    .filter((message) => !!message && (message.role === 'user' || message.role === 'assistant'))
     .map((message) => ({
       role: message.role as ChatRole,
       content: txt(message.content || '', 1400),
@@ -38,15 +40,14 @@ const normalizeMessages = (messages: StudyChatMessage[] = []) =>
 export async function POST(request: Request) {
   try {
     const supabase = await createClient();
-    const { data: authData, error: authError } = await supabase.auth.getUser();
+    const { data: authData, error: authError } = await getSessionUser(supabase);
     if (authError || !authData.user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const { allowed } = await checkAiRateLimit(supabase, AI_DAILY_LIMITS.studyChat);
-    if (!allowed) return NextResponse.json({ error: 'Daily AI usage limit reached. Try again tomorrow.' }, { status: 429 });
-
-    const rawBody = (await request.json()) as StudyChatPayload;
+    const read = await readJsonObject(request);
+    if (read.error) return read.error;
+    const rawBody = read.body as StudyChatPayload;
     const payload = {
       concept: txt(rawBody.concept || '', 200),
       subject: txt(rawBody.subject || 'General', 80),
@@ -59,6 +60,9 @@ export async function POST(request: Request) {
     const latestUserMessage = [...payload.messages].reverse().find((message) => message.role === 'user');
     if (!payload.concept) return NextResponse.json({ error: 'Topic is required.' }, { status: 400 });
     if (!latestUserMessage) return NextResponse.json({ error: 'Ask a question first.' }, { status: 400 });
+
+    const { allowed } = await checkAiRateLimit(supabase, 'studyChat');
+    if (!allowed) return NextResponse.json({ error: 'Daily AI usage limit reached. Try again tomorrow.' }, { status: 429 });
 
     const config = getAIConfig();
     const missingKeyError = getMissingHostedKeyError(config);
@@ -96,17 +100,19 @@ export async function POST(request: Request) {
     });
 
     if (!response.ok) {
-      const errorText = await response.text();
-      return NextResponse.json({ error: txt(errorText || 'AI chat failed.', 1400) }, { status: 502 });
+      // The provider's own error text stays in the server log: it can name the model,
+      // the account or the quota, none of which is the student's business.
+      console.error('[study-chat] provider error', response.status, (await response.text()).slice(0, 600));
+      return NextResponse.json({ error: 'AI chat failed. Please try again.' }, { status: 502 });
     }
 
-    const body = (await response.json()) as ChatCompletionsResponseBody;
-    const reply = txt(extractChatMessageText(body), 2400);
+    const body = (await response.json().catch(() => null)) as ChatCompletionsResponseBody | null;
+    const reply = body ? txt(extractChatMessageText(body), 2400) : '';
     if (!reply) return NextResponse.json({ error: 'AI chat returned an empty reply.' }, { status: 502 });
 
     return NextResponse.json({ reply });
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Study chat failed.';
-    return NextResponse.json({ error: txt(message, 1400) }, { status: 500 });
+    console.error('[study-chat] failed', err);
+    return NextResponse.json({ error: 'Study chat failed. Please try again.' }, { status: 500 });
   }
 }

@@ -505,19 +505,29 @@ export default function DailyReviewPage() {
         body: JSON.stringify({ cardId: card.id, quality }),
       });
       // GAMIFICATION PAUSED: if (response.ok) announceXp((await response.json().catch(() => null))?.xp);
-      if (response.ok) void mutate((key) => Array.isArray(key) && key[0] === 'due-flashcards');
+      // A grade the server did not save is not counted or skipped past.
+      if (!response.ok) {
+        showToast('error', 'That grade was not saved. Check your connection, then grade the card again.');
+        return;
+      }
+      void mutate((key) => Array.isArray(key) && key[0] === 'due-flashcards');
       deckCountsRef.current.set(card.deck_id, (deckCountsRef.current.get(card.deck_id) || 0) + 1);
     } else {
       // Only server-stored questions produce evidence. The server re-marks the
       // selection against the question it saved, so `quality` here stays purely
       // a local display stat.
       if (item.itemId && selectedOption) {
-        /* GAMIFICATION PAUSED: const response = */ await fetch('/api/review-queue/answer', {
+        const response = await fetch('/api/review-queue/answer', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ itemId: item.itemId, selectedOption }),
         });
         // GAMIFICATION PAUSED: if (response.ok) announceXp((await response.json().catch(() => null))?.xp);
+        // 409 means it was already recorded, which is as good as saved.
+        if (!response.ok && response.status !== 409) {
+          showToast('error', 'That answer was not saved. Check your connection, then try again.');
+          return;
+        }
       }
       microStatsRef.current = {
         attempted: microStatsRef.current.attempted + 1,

@@ -149,6 +149,9 @@ export default function TeacherDashboardPage() {
           'id, name, description, academic_year, invite_code, status, specifications ( name, tier, subjects ( name, exam_boards ( name, qualifications ( name ) ) ) ), class_students ( count )'
         )
         .eq('teacher_id', teacherRow.id)
+        // Count active members only: a removed student is an 'inactive' row, and counting
+        // them inflated each class's size and its expected completions.
+        .eq('class_students.status', 'active')
         .order('created_at', { ascending: false });
 
       if (cancelled) return;
@@ -193,7 +196,9 @@ export default function TeacherDashboardPage() {
           const expected = entry.assignments * rosterSize;
           analytics[cls.id] = {
             assignments: entry.assignments,
-            completionRate: expected > 0 ? Math.round((entry.completed / expected) * 100) : null,
+            // Capped: completions by students who have since left can outnumber the slots
+            // the current roster has.
+            completionRate: expected > 0 ? Math.min(100, Math.round((entry.completed / expected) * 100)) : null,
             avgScore: entry.scores.length > 0 ? Math.round(entry.scores.reduce((sum, v) => sum + v, 0) / entry.scores.length) : null,
           };
         }

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase-server';
+import { getSessionUser } from '@/lib/sessionUser';
 import { createAdminClient } from '@/lib/supabase-admin';
 import {
   comparePracticePriority,
@@ -15,8 +16,8 @@ import {
   type ChatCompletionsResponseBody,
 } from '@/lib/ai/json';
 import { normalizeMathNotation } from '@/lib/ai/math';
-import { AI_DAILY_LIMITS, checkAiRateLimit } from '@/lib/ai/rateLimit';
-import { MAX_AI_ERROR_TEXT, safe, txt } from '@/lib/ai/text';
+import { checkAiRateLimit } from '@/lib/ai/rateLimit';
+import { MAX_AI_ERROR_TEXT, safe } from '@/lib/ai/text';
 import type { SupportedSubject } from '@/lib/ai/validation';
 
 /**
@@ -81,15 +82,13 @@ const coerceQuestion = (value: unknown): MicroQuestion | null => {
 export async function POST(request: Request) {
   try {
     const supabase = await createClient();
-    const { data: authData, error: authError } = await supabase.auth.getUser();
+    const { data: authData, error: authError } = await getSessionUser(supabase);
     if (authError || !authData.user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-    const { allowed } = await checkAiRateLimit(supabase, AI_DAILY_LIMITS.generateQuestions);
-    if (!allowed) {
-      return NextResponse.json({ error: 'Daily AI usage limit reached. Try again tomorrow.' }, { status: 429 });
-    }
-
-    const payload = (await request.json().catch(() => ({}))) as {
+    // Every field is optional, so a body that is not a JSON object means "no filters" --
+    // but a literal null must not reach the property reads below.
+    const parsedBody: unknown = await request.json().catch(() => ({}));
+    const payload = (parsedBody && typeof parsedBody === 'object' && !Array.isArray(parsedBody) ? parsedBody : {}) as {
       subtopicId?: unknown;
       topicId?: unknown;
       source?: unknown;
@@ -142,6 +141,12 @@ export async function POST(request: Request) {
 
     if (!target) return NextResponse.json({ error: 'Nothing is due for review.' }, { status: 404 });
 
+    // Charged only when there is a question to generate: "nothing is due" costs nothing.
+    const { allowed } = await checkAiRateLimit(supabase, 'generateQuestions');
+    if (!allowed) {
+      return NextResponse.json({ error: 'Daily AI usage limit reached. Try again tomorrow.' }, { status: 429 });
+    }
+
     const config = getAIConfig();
     const missingKeyError = getMissingHostedKeyError(config);
     if (missingKeyError) return NextResponse.json({ error: missingKeyError }, { status: 500 });
@@ -184,11 +189,11 @@ export async function POST(request: Request) {
     });
 
     if (!response.ok) {
-      const errorText = await response.text();
-      return NextResponse.json({ error: txt(errorText || 'Question generation failed.', MAX_AI_ERROR_TEXT) }, { status: 502 });
+      console.error('[review-queue/next] provider error', response.status, (await response.text()).slice(0, MAX_AI_ERROR_TEXT));
+      return NextResponse.json({ error: 'Question generation failed. Please try again.' }, { status: 502 });
     }
 
-    const body = (await response.json()) as ChatCompletionsResponseBody;
+    const body = ((await response.json().catch(() => ({}))) ?? {}) as ChatCompletionsResponseBody;
     let question = tryExtractWithCoercer(body.choices?.[0]?.message?.parsed, coerceQuestion, (raw) =>
       extractJsonWithCoercer(raw, coerceQuestion)
     );
@@ -232,7 +237,7 @@ export async function POST(request: Request) {
       question: stored,
     });
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Failed to build a review question.';
-    return NextResponse.json({ error: txt(message, MAX_AI_ERROR_TEXT) }, { status: 500 });
+    console.error('[review-queue/next] failed', err);
+    return NextResponse.json({ error: 'Failed to build a review question.' }, { status: 500 });
   }
 }

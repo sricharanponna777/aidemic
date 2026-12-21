@@ -3,7 +3,7 @@ import type { UserSubject } from '@/lib/ai/subjectConfig';
 
 export const FIXED_TOTAL = 80;
 export const MAX_QUESTIONS = 20;
-export const MAX_TOTAL = MAX_QUESTIONS * 40;
+export const MAX_TOTAL = 120;
 export const validMarks = (n: number) => Number.isInteger(n) && n >= 1 && n <= MAX_TOTAL;
 
 export function fixedMarkScheme(course: UserSubject, selected: string[]) {
@@ -65,16 +65,6 @@ export const leaves = (topic: Topic): Choice[] => (topic.children.length ? topic
 export const union = (ids: string[], more: string[]) => [...new Set([...ids, ...more])];
 export const changeSelection = (ids: string[], more: string[], checked: boolean) =>
   checked ? union(ids, more) : ids.filter((id) => !more.includes(id));
-
-export function moveSelections(papers: Paper[], from: string, to: string, selected: string[], remove: boolean) {
-  return papers
-    .filter((p) => !remove || p.id !== from)
-    .map((p) => {
-      if (p.id === to) return { ...p, selected: union(p.selected, selected) };
-      if (p.id === from) return { ...p, selected: changeSelection(p.selected, selected, false) };
-      return p;
-    });
-}
 
 // Aim for four marks per question, expanding to cover more selections when possible.
 // Shift some marks from early items to later ones for a mix of short and extended responses.

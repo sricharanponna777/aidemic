@@ -223,12 +223,19 @@ export default function PlannerPage() {
 
     if (existingTerm) {
       termId = (existingTerm as { id: string }).id;
-      // Clear future items so regeneration replaces rather than duplicates.
-      await supabase
+      // Clear future items so regeneration replaces rather than duplicates. If the delete
+      // fails, stop: inserting the new plan on top of the old one left both on the timetable.
+      // "Today" is the student's calendar date, as the planner's own dates are.
+      const { error: clearError } = await supabase
         .from('study_plan_items')
         .delete()
         .eq('term_id', termId)
-        .gte('planned_date', new Date().toISOString().slice(0, 10));
+        .gte('planned_date', new Date().toLocaleDateString('en-CA'));
+      if (clearError) {
+        showToast('error', 'Could not replace your plan. Please try again.');
+        setIsGenerating(false);
+        return;
+      }
     } else {
       const lastDate = plan[plan.length - 1].plannedDate;
       const { data: newTerm, error: termError } = await supabase
@@ -236,7 +243,7 @@ export default function PlannerPage() {
         .insert({
           user_id: userId,
           name: PLAN_TERM_NAME,
-          start_date: new Date().toISOString().slice(0, 10),
+          start_date: new Date().toLocaleDateString('en-CA'),
           end_date: lastDate,
           description: 'Auto-generated revision timetable',
         })
@@ -270,17 +277,27 @@ export default function PlannerPage() {
     setIsGenerating(false);
   };
 
+  // Both update optimistically; a failed write is put back rather than left looking saved.
   const toggleItem = async (item: PlanRow) => {
     const nextStatus = item.status === 'done' ? 'planned' : 'done';
     setItems((prev) => prev.map((i) => (i.id === item.id ? { ...i, status: nextStatus } : i)));
     const supabase = createClient();
-    await supabase.from('study_plan_items').update({ status: nextStatus }).eq('id', item.id);
+    const { error } = await supabase.from('study_plan_items').update({ status: nextStatus }).eq('id', item.id);
+    if (error) {
+      setItems((prev) => prev.map((i) => (i.id === item.id ? { ...i, status: item.status } : i)));
+      showToast('error', 'Could not update that session. Please try again.');
+    }
   };
 
   const deleteItem = async (id: string) => {
+    const removed = items.find((i) => i.id === id);
     setItems((prev) => prev.filter((i) => i.id !== id));
     const supabase = createClient();
-    await supabase.from('study_plan_items').delete().eq('id', id);
+    const { error } = await supabase.from('study_plan_items').delete().eq('id', id);
+    if (error) {
+      if (removed) setItems((prev) => [...prev, removed]);
+      showToast('error', 'Could not remove that session. Please try again.');
+    }
   };
 
   const itemsByDate = useMemo(() => {

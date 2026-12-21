@@ -1,9 +1,11 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase-server';
+import { getSessionUser } from '@/lib/sessionUser';
 import { buildAIHeaders, getAIConfig, getMissingHostedKeyError, getTTSConfig } from '@/lib/ai/config';
 import { buildCourseSection, promptSection } from '@/lib/ai/courseContext';
 import { getMajorTopicsForQualification, getQualificationTopicError } from '@/lib/ai/majorTopics';
-import { AI_DAILY_LIMITS, checkAiRateLimit } from '@/lib/ai/rateLimit';
+import { checkAiRateLimit } from '@/lib/ai/rateLimit';
+import { readJsonObject } from '@/lib/requestBody';
 import { getTopicRelevanceError } from '@/lib/ai/topicRelevance';
 import { txt } from '@/lib/ai/text';
 
@@ -20,6 +22,10 @@ type DialogueTurn = { speaker: 'HOST' | 'GUEST'; text: string };
 
 const SPEAKER_PREFIX = /^(HOST|GUEST):\s*(.+)$/;
 const PODCAST_MAX_ATTEMPTS = 2;
+/** The prompt asks for 4-16 turns; anything past this is the model running on. */
+const MAX_TURNS = 24;
+/** TTS calls in flight at once: a 16-turn episode in two waves, without one burst per turn. */
+const TTS_CONCURRENCY = 8;
 
 // ── GET: fetch saved podcast(s) ──────────────────────────────────────────────
 
@@ -29,7 +35,7 @@ export async function GET(request: Request) {
     const podcastId = searchParams.get('podcastId');
 
     const supabase = await createClient();
-    const { data: { user } } = await supabase.auth.getUser();
+    const { data: { user } } = await getSessionUser(supabase);
     if (!user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
@@ -73,9 +79,24 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    const body: PodcastPayload = await request.json();
-    const { subject, topic, examBoard, examType, specification } = body;
-    const subtopic = txt(body.subtopic || '', 200);
+    // Signed-out requests are refused before the body is read: validating first let an
+    // anonymous caller reach the topic checks and their TypeErrors.
+    const supabase = await createClient();
+    const { data: { user } } = await getSessionUser(supabase);
+    if (!user) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
+    const read = await readJsonObject(request);
+    if (read.error) return read.error;
+    const body = read.body as PodcastPayload;
+    // Every field reaches the prompt and the saved row, so each is typed and capped.
+    const subject = txt(body.subject, 80);
+    const topic = txt(body.topic, 200) || undefined;
+    const examBoard = txt(body.examBoard, 40) || undefined;
+    const examType = txt(body.examType, 40) || undefined;
+    const specification = txt(body.specification, 280) || undefined;
+    const subtopic = txt(body.subtopic, 200);
 
     if (!subject) {
       return NextResponse.json({ error: 'Subject is required' }, { status: 400 });
@@ -93,19 +114,15 @@ export async function POST(request: Request) {
       }
     }
 
-    const supabase = await createClient();
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-
-    const { allowed } = await checkAiRateLimit(supabase, AI_DAILY_LIMITS.generatePodcast);
+    const { allowed } = await checkAiRateLimit(supabase, 'generatePodcast');
     if (!allowed) return NextResponse.json({ error: 'Daily AI usage limit reached. Try again tomorrow.' }, { status: 429 });
 
     const script = await generateScript(topic, subtopic, subject, examBoard, examType, specification);
-    const turns = parseDialogueTurns(script);
+    // The prompt asks for at most ~16 turns; a reply with hundreds would fan out into
+    // hundreds of TTS calls, so the episode is cut at MAX_TURNS.
+    const turns = parseDialogueTurns(script).slice(0, MAX_TURNS);
     if (turns.length === 0) {
-      return NextResponse.json({ error: 'The AI provider returned an empty script.' }, { status: 500 });
+      return NextResponse.json({ error: 'The AI provider returned an empty script.' }, { status: 502 });
     }
 
     const ttsConfig = getTTSConfig();
@@ -114,7 +131,7 @@ export async function POST(request: Request) {
     }
 
     const voiceFor = (speaker: DialogueTurn['speaker']) => (speaker === 'HOST' ? ttsConfig.voice : ttsConfig.secondaryVoice);
-    const turnAudio = await Promise.all(turns.map((turn) => synthesizeSpeech(turn.text, ttsConfig, voiceFor(turn.speaker))));
+    const turnAudio = await mapWithConcurrency(turns, TTS_CONCURRENCY, (turn) => synthesizeSpeech(turn.text, ttsConfig, voiceFor(turn.speaker)));
     const pcmBuffer = Buffer.concat(turnAudio);
     const audioBuffer = pcmToWav(pcmBuffer);
     const characterCount = turns.reduce((sum, turn) => sum + turn.text.length, 0);
@@ -155,13 +172,26 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ podcast: data });
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'Generation failed';
-    console.error('Podcast generation error:', message);
-    return NextResponse.json({ error: message }, { status: 500 });
+    console.error('Podcast generation error:', error);
+    return NextResponse.json({ error: 'Podcast generation failed. Please try again.' }, { status: 500 });
   }
 }
 
 // ── helpers ──────────────────────────────────────────────────────────────────
+
+/** Runs `fn` over `items` with at most `limit` calls in flight, keeping the input order. */
+async function mapWithConcurrency<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const index = next++;
+      results[index] = await fn(items[index]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return results;
+}
 
 async function generateScript(
   topic: string | undefined,
@@ -244,8 +274,9 @@ async function generateScript(
       throw new Error((err as { error?: { message?: string } }).error?.message ?? `AI provider error ${response.status}`);
     }
 
-    const data = await response.json() as { choices: { message: { content: string } }[] };
-    script = data.choices[0].message.content.trim();
+    const data = (await response.json().catch(() => null)) as { choices?: { message?: { content?: unknown } }[] } | null;
+    const content = data?.choices?.[0]?.message?.content;
+    script = typeof content === 'string' ? content.trim() : '';
     if (getScriptProblem(script) === null) return script;
   }
   return script;

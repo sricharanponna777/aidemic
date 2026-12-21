@@ -93,6 +93,19 @@ describe('cachedAiFetch', () => {
     expect(await replay.json()).toEqual({ report: { percentage: 80 } });
   });
 
+  it('does not serve a response cached by an earlier version of the app', async () => {
+    const key = (await aiCacheKey('/api/ai/mark-answers', { answers: ['a'] })) as string;
+    const unversioned = key.replace(/^aidemic-ai-cache:v\d+:/, 'aidemic-ai-cache:');
+    expect(unversioned).not.toBe(key);
+    storage.setItem(unversioned, JSON.stringify({ savedAt: 1, value: { report: { percentage: 10 } } }));
+    fetchMock.mockResolvedValueOnce(okJson({ report: { percentage: 80 } }));
+
+    const response = await cachedAiFetch('/api/ai/mark-answers', { answers: ['a'] });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(await response.json()).toEqual({ report: { percentage: 80 } });
+  });
+
   it('caches nothing when nobody is signed in', async () => {
     userId = null;
     fetchMock.mockImplementation(async () => okJson({ reply: 'x' }));

@@ -27,13 +27,20 @@ const failClosed = (): boolean => {
   return process.env.NODE_ENV === 'production';
 };
 
-/** Atomically increments today's usage counter via the increment_ai_usage() RPC
- * and reports whether this request is still under the caller's daily limit. */
+export type AiRoute = keyof typeof AI_DAILY_LIMITS;
+
+/** Atomically increments today's counter for this route via the increment_ai_usage() RPC
+ * and reports whether this request is still under the route's daily limit.
+ *
+ * The counter is per route (migration 20261220200300). It used to be one counter per user
+ * per day compared against each route's own limit, so any five AI calls of any kind used
+ * up the five podcasts a day. Call it after validating the request: a rejected request
+ * must not cost a quota slot. */
 export async function checkAiRateLimit(
   supabase: SupabaseClient,
-  dailyLimit: number
+  route: AiRoute
 ): Promise<{ allowed: boolean; currentCount: number }> {
-  const { data, error } = await supabase.rpc('increment_ai_usage', { p_daily_limit: dailyLimit });
+  const { data, error } = await supabase.rpc('increment_ai_usage', { p_daily_limit: AI_DAILY_LIMITS[route], p_route: route });
   if (error || !data || data.length === 0) {
     console.error('[rateLimit] increment_ai_usage failed', error);
     return { allowed: !failClosed(), currentCount: 0 };

@@ -1,8 +1,10 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase-server';
+import { getSessionUser } from '@/lib/sessionUser';
 import { createAdminClient } from '@/lib/supabase-admin';
 import { buildAIHeaders, getMissingHostedKeyError, getVisionConfig } from '@/lib/ai/config';
-import { AI_DAILY_LIMITS, checkAiRateLimit } from '@/lib/ai/rateLimit';
+import { checkAiRateLimit } from '@/lib/ai/rateLimit';
+import { readJsonObject } from '@/lib/requestBody';
 import { extractChatMessageText, extractJsonWithCoercer, tryExtractWithCoercer, type ChatCompletionsResponseBody } from '@/lib/ai/json';
 import { MAX_AI_ERROR_TEXT } from '@/lib/ai/text';
 import { promptSection } from '@/lib/ai/courseContext';
@@ -58,21 +60,17 @@ const coerceAnswers = (value: unknown): PaperTranscriptEntry[] | null => {
 export async function POST(request: Request) {
   try {
     const supabase = await createClient();
-    const { data: authData, error: authError } = await supabase.auth.getUser();
+    const { data: authData, error: authError } = await getSessionUser(supabase);
     if (authError || !authData.user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-    const body = (await request.json()) as { paperId?: unknown };
-    const paperId = typeof body.paperId === 'string' ? body.paperId : '';
+    const read = await readJsonObject(request);
+    if (read.error) return read.error;
+    const paperId = typeof read.body.paperId === 'string' ? read.body.paperId : '';
     if (!paperId) return NextResponse.json({ error: 'paperId is required.' }, { status: 400 });
 
     const config = getVisionConfig();
     const missingKeyError = getMissingHostedKeyError(config);
     if (missingKeyError) return NextResponse.json({ error: missingKeyError }, { status: 500 });
-
-    const { allowed } = await checkAiRateLimit(supabase, AI_DAILY_LIMITS.transcribeScan);
-    if (!allowed) {
-      return NextResponse.json({ error: 'Daily AI usage limit reached. Try again tomorrow.' }, { status: 429 });
-    }
 
     const admin = createAdminClient();
     const paper = await loadOwnedPaper(admin, paperId, authData.user.id);
@@ -90,6 +88,13 @@ export async function POST(request: Request) {
 
     const questions = (paper.questions_payload ?? []) as PaperQuestion[];
     if (questions.length === 0) return NextResponse.json({ error: 'This paper has no questions.' }, { status: 400 });
+
+    // Charged only once the paper is known to be the caller's and ready to read: a request
+    // for someone else's paper, or one with no pages, costs nothing.
+    const { allowed } = await checkAiRateLimit(supabase, 'transcribeScan');
+    if (!allowed) {
+      return NextResponse.json({ error: 'Daily AI usage limit reached. Try again tomorrow.' }, { status: 429 });
+    }
 
     // Download with the service role: the bucket is private, and handing a
     // signed URL to a third-party provider would put a readable link to a
@@ -171,7 +176,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Could not read your pages. Try again in a moment.' }, { status: 502 });
     }
 
-    const responseBody = (await response.json()) as ChatCompletionsResponseBody;
+    const responseBody = ((await response.json().catch(() => ({}))) ?? {}) as ChatCompletionsResponseBody;
     const extractText = (text: string) => extractJsonWithCoercer(text, coerceAnswers);
     const raw =
       tryExtractWithCoercer(responseBody.choices?.[0]?.message?.parsed, coerceAnswers, extractText) ??

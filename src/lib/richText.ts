@@ -120,6 +120,12 @@ export function renderMath(source: string, displayMode: boolean): string {
 
 const HTML_TAG = /<\/?(?:p|div|span|br|b|strong|i|em|u|s|del|sub|sup|ul|ol|li|h[1-6]|code|pre|blockquote|mark|hr)\b[^<>]*>/i;
 
+// A numeric entity past U+10FFFF made String.fromCodePoint throw, which crashed the whole
+// page -- and kept crashing it, since chat history and teacher-written questions are stored.
+// Such an entity is left as the text it was.
+const fromCodePoint = (code: number, entity: string) =>
+  Number.isInteger(code) && code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : entity;
+
 function decodeEntities(value: string): string {
   return value
     .replace(/&nbsp;/g, ' ')
@@ -127,8 +133,8 @@ function decodeEntities(value: string): string {
     .replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"')
     .replace(/&#39;|&apos;/g, "'")
-    .replace(/&#(\d+);/g, (_m, code: string) => String.fromCodePoint(Number(code)))
-    .replace(/&#x([0-9a-f]+);/gi, (_m, code: string) => String.fromCodePoint(parseInt(code, 16)))
+    .replace(/&#(\d+);/g, (entity, code: string) => fromCodePoint(Number(code), entity))
+    .replace(/&#x([0-9a-f]+);/gi, (entity, code: string) => fromCodePoint(parseInt(code, 16), entity))
     .replace(/&amp;/g, '&');
 }
 
@@ -177,12 +183,28 @@ function htmlToMarkdown(value: string): string {
   return decodeEntities(next).replace(/\n{3,}/g, '\n\n').trim();
 }
 
+const ANSWER_HTML_LIMIT = 20_000;
+
+/**
+ * True when editor HTML holds nothing a reader would see. A cleared Tiptap editor still
+ * returns "<p></p>", which passed a plain trim() check and saved blank flashcards. A formula
+ * keeps its LaTeX in an attribute and an image has no text, so both count as content.
+ */
+export function isBlankRichText(html: string): boolean {
+  if (/\bdata-latex="[^"]*\S[^"]*"|<img\b/i.test(html)) return false;
+  return !html.replace(/<[^>]*>/g, '').replace(/&nbsp;| /g, ' ').trim();
+}
+
 /**
  * A typed answer as the marker should read it: editor HTML becomes markdown + `\( … \)` LaTeX;
  * anything else (an older plain-text answer, an MCQ letter, plot/diagram JSON) is returned as is.
  */
 export function answerToText(value: string): string {
-  return HTML_TAG.test(value) ? htmlToMarkdown(value) : value;
+  // The conversion's tag regexes rescan to the end of the input from every unclosed tag, so
+  // their cost grows with the square of the input. No answer the marker reads needs more than
+  // 5,000 characters, so editor HTML past ANSWER_HTML_LIMIT is cut first.
+  const bounded = value.length > ANSWER_HTML_LIMIT ? value.slice(0, ANSWER_HTML_LIMIT) : value;
+  return HTML_TAG.test(bounded) ? htmlToMarkdown(bounded) : bounded;
 }
 
 function normalizeLatexMatrices(value: string): string {

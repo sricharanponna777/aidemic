@@ -1,6 +1,7 @@
 'use client';
 
 import { createClient } from '@/lib/supabase-client';
+import { safeNextPath } from '@/lib/safeRedirect';
 import { Suspense, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Zap } from 'lucide-react';
@@ -83,10 +84,30 @@ function LoginContent() {
         return;
       } else if (isSignUp) {
         const onboardingPath = `/onboarding?role=${role}`;
-        const { data, error } = await supabase.auth.signUp({
+        let signUpResult = await supabase.auth.signUp({
           email,
           password,
         });
+        // The username is only checked once the auth account exists, so a taken username
+        // used to strand that account: every retry then failed "already registered". A
+        // retry with the same password signs in to the account it left behind and
+        // finishes it -- but only if it never got a profile.
+        if (signUpResult.error && /already registered/i.test(signUpResult.error.message)) {
+          const signIn = await supabase.auth.signInWithPassword({ email, password });
+          if (!signIn.error && signIn.data.session) {
+            const { data: existingProfile } = await supabase
+              .from('user_profiles')
+              .select('id')
+              .eq('id', signIn.data.session.user.id)
+              .maybeSingle();
+            if (!existingProfile) {
+              signUpResult = { data: { user: signIn.data.user, session: signIn.data.session }, error: null };
+            } else {
+              await supabase.auth.signOut();
+            }
+          }
+        }
+        const { data, error } = signUpResult;
         if (error) {
           throw new Error(error.message);
         }
@@ -166,8 +187,7 @@ function LoginContent() {
             console.error('Failed to sync session with server:', syncErr);
           }
 
-          const nextPath = searchParams.get('next') || '/dashboard';
-          router.push(nextPath.startsWith('/') ? nextPath : '/dashboard');
+          router.push(safeNextPath(searchParams.get('next')));
         } else {
           throw new Error('No session created after login');
         }

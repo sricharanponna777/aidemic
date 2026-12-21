@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { ChevronDown, Search, ArrowRightLeft } from 'lucide-react';
+import { ChevronDown, Search } from 'lucide-react';
 import { fieldStyles } from '@/components/ui/field';
 import { Button } from '@/components/ui/button';
 import { Chip, PanelHeading } from '@/components/ui/telemetry';
-import { changeSelection, leaves, moveSelections, type Topic, type Paper } from '@/lib/mocks/model';
+import { changeSelection, leaves, type Topic, type Paper } from '@/lib/mocks/model';
 
 export function Syllabus({
   topics,
@@ -147,82 +147,6 @@ export function Syllabus({
             </div>
           );
         })}
-      </div>
-    </section>
-  );
-}
-
-export function Transfer({
-  papers,
-  paper,
-  topics,
-  close,
-  apply,
-}: {
-  papers: Paper[];
-  paper: Paper;
-  topics: Topic[];
-  close: () => void;
-  apply: (papers: Paper[], target: string) => void;
-}) {
-  const others = papers.filter((p) => p.id !== paper.id);
-  const [to, setTo] = useState(others[0].id);
-  const [ids, setIds] = useState(paper.selected);
-  const target = others.find((p) => p.id === to)!;
-  const shared = ids.filter((id) => target.selected.includes(id)).length;
-  const choices = topics.flatMap(leaves).filter((c) => paper.selected.includes(c.id));
-  return (
-    <section className="space-y-4">
-      <PanelHeading icon={ArrowRightLeft}>Move content from {paper.name}</PanelHeading>
-      <label className="block text-sm">
-        Destination paper
-        <select className={fieldStyles('mt-1')} value={to} onChange={(e) => setTo(e.target.value)}>
-          {others.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-            </option>
-          ))}
-        </select>
-      </label>
-      <div className="max-h-80 overflow-y-auto divide-y divide-subtle">
-        {choices.map((c) => (
-          <label key={c.id} className="flex gap-3 py-2 text-sm">
-            <input
-              type="checkbox"
-              className="size-4 shrink-0 accent-accent"
-              checked={ids.includes(c.id)}
-              onChange={(e) => setIds(changeSelection(ids, [c.id], e.target.checked))}
-            />
-            {c.name}
-            {target.selected.includes(c.id) && ' (already included)'}
-          </label>
-        ))}
-      </div>
-      <p className="text-sm text-content-muted">
-        {ids.length - shared} new · {shared} already on {target.name}. Its {target.minutes} minutes and{' '}
-        {target.totalMarks} marks stay the same.
-      </p>
-      <p className="text-sm">
-        Moving keeps {paper.name} with {paper.selected.length - ids.length} remaining selections. Merging removes
-        it and discards any unselected content.
-      </p>
-      <div className="flex flex-wrap gap-2">
-        <Button disabled={!ids.length} onClick={() => apply(moveSelections(papers, paper.id, to, ids, false), to)}>
-          Move selected
-        </Button>
-        <Button
-          variant="secondary"
-          disabled={!ids.length}
-          onClick={() => apply(moveSelections(papers, paper.id, to, ids, true), to)}
-        >
-          Merge into {target.name}
-        </Button>
-        <Button variant="danger-ghost" onClick={() => apply(others, to)}>
-          Remove without moving
-        </Button>
-        <Button variant="ghost" onClick={close}>
-          Cancel
-        </Button>
       </div>
     </section>
   );

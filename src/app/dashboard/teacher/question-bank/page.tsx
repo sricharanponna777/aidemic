@@ -244,6 +244,12 @@ export default function TeacherQuestionBankPage() {
       setSaveError('Generate a preview before saving.');
       return;
     }
+    // Also refused by the assignments_reject_past_due trigger: every student would see
+    // the assignment overdue the moment it was published.
+    if (assignDueDate && assignDueDate < new Date().toLocaleDateString('en-CA')) {
+      setSaveError('The due date is in the past.');
+      return;
+    }
     const subtopic = subtopics.find((s) => s.id === genSubtopicId);
     setIsSaving(true);
     setSaveError('');
@@ -474,6 +480,7 @@ export default function TeacherQuestionBankPage() {
                     />
                     <input
                       type="date"
+                      min={new Date().toLocaleDateString('en-CA')}
                       value={assignDueDate}
                       onChange={(e) => setAssignDueDate(e.target.value)}
                       className={selectClass}

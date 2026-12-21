@@ -2,6 +2,7 @@
 
 import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
+import { safeNextPath } from '@/lib/safeRedirect';
 
 export default function AuthCallback() {
   const router = useRouter();
@@ -12,7 +13,7 @@ export default function AuthCallback() {
 
       const { searchParams } = new URL(window.location.href);
       const code = searchParams.get('code');
-      const nextPath = searchParams.get('next') || '/dashboard';
+      const nextPath = safeNextPath(searchParams.get('next'));
 
       if (code) {
         try {
@@ -36,7 +37,7 @@ export default function AuthCallback() {
         }
       }
 
-      router.push(nextPath.startsWith('/') ? nextPath : '/dashboard');
+      router.push(nextPath);
     };
 
     handleCallback();

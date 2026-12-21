@@ -586,6 +586,10 @@ export const getMajorTopicsForQualification = (input: QualificationTopicInput): 
 };
 
 export const isAllowedQualificationTopic = (topic: string, topics: string[]) => {
+  // An empty list means no catalogue to check against, not "nothing allowed" -- the same
+  // reading getQualificationTopicError gives it. Treating it as a refusal blocked every
+  // typed topic whenever the topic list was empty or failed to load.
+  if (topics.length === 0) return true;
   const cleanTopic = normalise(topic);
   return topics.some((option) => normalise(option) === cleanTopic);
 };

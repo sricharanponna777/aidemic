@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase-server';
+import { getSessionUser } from '@/lib/sessionUser';
 import { buildAIHeaders, getAIConfig, getMissingHostedKeyError } from '@/lib/ai/config';
 import {
   extractFromResponsesBody,
@@ -8,8 +9,9 @@ import {
   type ChatCompletionsResponseBody,
   type OpenAIResponseBody,
 } from '@/lib/ai/json';
-import { AI_DAILY_LIMITS, checkAiRateLimit } from '@/lib/ai/rateLimit';
+import { checkAiRateLimit } from '@/lib/ai/rateLimit';
 import { MAX_AI_ERROR_TEXT, txt } from '@/lib/ai/text';
+import { readJsonObject } from '@/lib/requestBody';
 
 type BandCount = { band?: string; count?: number };
 type WeaknessInput = { tag?: string; count?: number; subjects?: string[]; trend?: string; lastSeenDaysAgo?: number };
@@ -65,21 +67,26 @@ const coerceResult = (value: unknown): CoachResult | null => {
 
 const extractJson = (rawText: string): CoachResult | null => extractJsonWithCoercer(rawText, coerceResult);
 
+// Array elements come from the request body: a null or a bare value among them is dropped
+// rather than dereferenced.
+const objects = <T,>(value: unknown): T[] =>
+  (Array.isArray(value) ? value : []).filter((item): item is T => !!item && typeof item === 'object');
+
 const normalizePayload = (raw: CoachPayload) => ({
   totalAttempts: Number.isFinite(raw.totalAttempts) ? Math.max(0, Math.round(raw.totalAttempts as number)) : 0,
   totalQuestionsAnalyzed: Number.isFinite(raw.totalQuestionsAnalyzed) ? Math.max(0, Math.round(raw.totalQuestionsAnalyzed as number)) : 0,
-  bandDistribution: (Array.isArray(raw.bandDistribution) ? raw.bandDistribution : []).slice(0, MAX_BANDS).map((b) => ({
+  bandDistribution: objects<BandCount>(raw.bandDistribution).slice(0, MAX_BANDS).map((b) => ({
     band: txt(b.band || 'Unknown', 40),
     count: Number.isFinite(b.count) ? Math.max(0, Math.round(b.count as number)) : 0,
   })),
-  topWeaknesses: (Array.isArray(raw.topWeaknesses) ? raw.topWeaknesses : []).slice(0, MAX_WEAKNESSES).map((w) => ({
+  topWeaknesses: objects<WeaknessInput>(raw.topWeaknesses).slice(0, MAX_WEAKNESSES).map((w) => ({
     tag: txt(w.tag || 'Weakness', 120),
     count: Number.isFinite(w.count) ? Math.max(0, Math.round(w.count as number)) : 0,
-    subjects: (Array.isArray(w.subjects) ? w.subjects : []).slice(0, 5).map((s) => txt(s, 60)),
+    subjects: (Array.isArray(w.subjects) ? w.subjects : []).slice(0, 5).map((s) => txt(s, 60)).filter(Boolean),
     trend: WEAKNESS_TRENDS.includes(w.trend as string) ? (w.trend as string) : 'persistent',
     lastSeenDaysAgo: Number.isFinite(w.lastSeenDaysAgo) ? Math.max(0, Math.round(w.lastSeenDaysAgo as number)) : null,
   })),
-  subjects: (Array.isArray(raw.subjects) ? raw.subjects : []).slice(0, MAX_SUBJECTS).map((s) => ({
+  subjects: objects<NonNullable<CoachPayload['subjects']>[number]>(raw.subjects).slice(0, MAX_SUBJECTS).map((s) => ({
     subject: txt(s.subject || 'Subject', 60),
     attempts: Number.isFinite(s.attempts) ? Math.max(0, Math.round(s.attempts as number)) : 0,
     avgPercentage: Number.isFinite(s.avgPercentage) ? Math.round(s.avgPercentage as number) : 0,
@@ -90,17 +97,18 @@ const normalizePayload = (raw: CoachPayload) => ({
 export async function POST(request: Request) {
   try {
     const supabase = await createClient();
-    const { data: authData, error: authError } = await supabase.auth.getUser();
+    const { data: authData, error: authError } = await getSessionUser(supabase);
     if (authError || !authData.user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-    const { allowed } = await checkAiRateLimit(supabase, AI_DAILY_LIMITS.examCoach);
-    if (!allowed) return NextResponse.json({ error: 'Daily AI usage limit reached. Try again tomorrow.' }, { status: 429 });
-
-    const rawBody = (await request.json()) as CoachPayload;
-    const input = normalizePayload(rawBody);
+    const read = await readJsonObject(request);
+    if (read.error) return read.error;
+    const input = normalizePayload(read.body as CoachPayload);
     if (input.totalAttempts === 0) {
       return NextResponse.json({ error: 'At least one marked practice attempt is required.' }, { status: 400 });
     }
+
+    const { allowed } = await checkAiRateLimit(supabase, 'examCoach');
+    if (!allowed) return NextResponse.json({ error: 'Daily AI usage limit reached. Try again tomorrow.' }, { status: 429 });
 
     const config = getAIConfig();
     const missingKeyError = getMissingHostedKeyError(config);
@@ -136,8 +144,8 @@ export async function POST(request: Request) {
         }),
       });
       if (responsesResponse.ok) {
-        const body = (await responsesResponse.json()) as OpenAIResponseBody;
-        result = extractFromResponsesBody(body, coerceResult, extractJson);
+        const body = (await responsesResponse.json().catch(() => null)) as OpenAIResponseBody | null;
+        if (body) result = extractFromResponsesBody(body, coerceResult, extractJson);
       }
     }
 
@@ -159,11 +167,11 @@ export async function POST(request: Request) {
       });
 
       if (!chatResponse.ok) {
-        const chatErrorText = await chatResponse.text();
-        return NextResponse.json({ error: txt(chatErrorText || 'AI coach report failed.', MAX_AI_ERROR_TEXT) }, { status: 502 });
+        console.error('[exam-coach] provider error', chatResponse.status, (await chatResponse.text()).slice(0, MAX_AI_ERROR_TEXT));
+        return NextResponse.json({ error: 'AI coach report failed. Please try again.' }, { status: 502 });
       }
 
-      const chatBody = (await chatResponse.json()) as ChatCompletionsResponseBody;
+      const chatBody = (await chatResponse.json().catch(() => ({}))) as ChatCompletionsResponseBody;
       result = tryExtractWithCoercer(chatBody.choices?.[0]?.message?.parsed, coerceResult, extractJson);
       if (!result) {
         const content = chatBody.choices?.[0]?.message?.content;
@@ -183,7 +191,7 @@ export async function POST(request: Request) {
       nextSteps: result.nextSteps.slice(0, 6).map((p) => txt(p, 320)),
     });
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Failed to generate exam-technique report.';
-    return NextResponse.json({ error: txt(message, MAX_AI_ERROR_TEXT) }, { status: 500 });
+    console.error('[exam-coach] failed', err);
+    return NextResponse.json({ error: 'Failed to generate exam-technique report.' }, { status: 500 });
   }
 }

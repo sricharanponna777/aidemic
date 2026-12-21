@@ -1,11 +1,13 @@
 import { NextResponse, after } from 'next/server';
 import { createClient } from '@/lib/supabase-server';
+import { getSessionUser } from '@/lib/sessionUser';
 import { tryCreateAdminClient } from '@/lib/supabase-admin';
 import { recordMasteryEvents } from '@/lib/mastery/record';
 import { awardXp, utcDay } from '@/lib/gamification/award';
 import { outcomeFromReviewQuality } from '@/lib/mastery';
 import { hasCloze } from '@/lib/cloze';
 import { updateSpacedRepetition, type CardSRState } from '@/lib/spacedRepetition';
+import { readJsonObject } from '@/lib/requestBody';
 
 /**
  * Grade one flashcard and record it as Learning Spine evidence.
@@ -35,10 +37,12 @@ type CardRow = CardSRState & {
 export async function POST(request: Request) {
   try {
     const supabase = await createClient();
-    const { data: authData, error: authError } = await supabase.auth.getUser();
+    const { data: authData, error: authError } = await getSessionUser(supabase);
     if (authError || !authData.user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-    const body = (await request.json()) as ReviewPayload;
+    const read = await readJsonObject(request);
+    if (read.error) return read.error;
+    const body = read.body as ReviewPayload;
     const cardId = typeof body.cardId === 'string' ? body.cardId : '';
     const quality = typeof body.quality === 'number' ? Math.trunc(body.quality) : NaN;
 
@@ -70,6 +74,9 @@ export async function POST(request: Request) {
     // governs the card itself; only the spine needs the service role.
     const { error: updateError } = await supabase.from('flashcards').update(update).eq('id', cardId);
     if (updateError) {
+      // Logged: this failed silently for every learning-step review while interval_days
+      // was an integer column (fixed in 20261220200400).
+      console.error('[flashcards/review] update failed', updateError);
       return NextResponse.json({ error: 'Failed to save your review.' }, { status: 500 });
     }
 
@@ -92,6 +99,16 @@ export async function POST(request: Request) {
         const userId = authData.user.id;
         const subtopicId = card.subtopic_id;
         after(async () => {
+          // Once per card per UTC day, as with XP: re-rating one card in a loop (or a card
+          // whose subtopic_id the student set by hand) would otherwise write a burst of
+          // evidence that swamps everything else known about the subtopic.
+          const { count } = await spineClient
+            .from('mastery_events')
+            .select('id', { count: 'exact', head: true })
+            .eq('user_id', userId)
+            .eq('source_id', cardId)
+            .gte('created_at', `${utcDay()}T00:00:00Z`);
+          if (count) return;
           const result = await recordMasteryEvents(spineClient, userId, [
             {
               subtopicId,

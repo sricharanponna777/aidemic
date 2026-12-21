@@ -332,18 +332,26 @@ export function SubjectManager() {
     setEditSaving(false);
   };
 
+  // These three writes used to ignore their result: an offline save or a refused delete
+  // looked done until the next reload put the old value back.
   const handleRemoveSubject = async (id: string) => {
-    await supabase.from('student_subjects').delete().eq('id', id);
+    setSubjectError('');
+    const { error } = await supabase.from('student_subjects').delete().eq('id', id);
+    if (error) {
+      setSubjectError('Could not remove that subject. Please try again.');
+      return;
+    }
     setSubjects((prev) => prev.filter((s) => s.id !== id));
   };
 
   const handleGradeChange = async (id: string, field: 'targetGrade' | 'predictedGrade', value: string) => {
     setSubjectMeta((prev) => ({ ...prev, [id]: { ...prev[id], [field]: value } }));
     const column = field === 'targetGrade' ? 'target_grade' : 'current_grade';
-    await supabase
+    const { error } = await supabase
       .from('student_subjects')
       .update({ [column]: value || null })
       .eq('id', id);
+    if (error) setSubjectError('Could not save that grade. Please try again.');
   };
 
   const handlePaperChange = async (
@@ -358,7 +366,7 @@ export function SubjectManager() {
       ...prev,
       [subjectId]: [...(prev[subjectId] ?? []).filter((paper) => paper.paperNumber !== paperNumber), next],
     }));
-    await supabase.from('student_subject_papers').upsert(
+    const { error } = await supabase.from('student_subject_papers').upsert(
       {
         student_subject_id: subjectId,
         user_id: session.user.id,
@@ -368,6 +376,7 @@ export function SubjectManager() {
       },
       { onConflict: 'student_subject_id,paper_number' },
     );
+    if (error) setSubjectError('Could not save that exam date. Please try again.');
   };
 
   // Clears the downstream selections; the board and subject fall back to the first valid
@@ -698,6 +707,8 @@ export function SubjectManager() {
                         <span className={`w-16 ${fieldLabelClass}`}>{name}</span>
                         <input
                           type="date"
+                          min="2000-01-01"
+                          max="2100-12-31"
                           value={paper?.examDate ?? ''}
                           onChange={(e) => handlePaperChange(subject.id, paperNumber, { examDate: e.target.value || null })}
                           className={smallFieldClass}

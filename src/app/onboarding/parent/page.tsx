@@ -30,7 +30,7 @@ export default function ParentOnboardingPage() {
     setIsLinking(true);
     setError('');
 
-    const { data, error: linkError } = await supabase.rpc('request_parent_link', {
+    const { error: linkError } = await supabase.rpc('request_parent_link', {
       p_identifier: identifier.trim(),
     });
 
@@ -52,8 +52,8 @@ export default function ParentOnboardingPage() {
       return;
     }
 
-    const studentName = (data as Array<{ student_display_name: string }>)?.[0]?.student_display_name;
-    setRequestSent(studentName || 'Your child');
+    // What the parent typed: the request returns no student details until it is accepted.
+    setRequestSent(identifier.trim());
     setIdentifier('');
   };
 

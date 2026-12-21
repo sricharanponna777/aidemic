@@ -21,6 +21,10 @@ const fetchUserSubjects = async (userId: string): Promise<UserSubject[]> => {
   return ((data as unknown as StudentSubjectRow[]) ?? []).map(mapStudentSubjectRow);
 };
 
+// One empty array for every render without data. A fresh `[]` each time was a new
+// dependency for every effect keyed on the subjects, so a failed query re-ran them in a loop.
+const NO_SUBJECTS: UserSubject[] = [];
+
 /** `enabled: false` fetches nothing -- the shell uses it for the subject count
  *  badge, which only students have. */
 export function useUserSubjects({ enabled = true }: { enabled?: boolean } = {}) {
@@ -33,7 +37,7 @@ export function useUserSubjects({ enabled = true }: { enabled?: boolean } = {}) 
   );
 
   return {
-    subjects: data ?? [],
+    subjects: data ?? NO_SUBJECTS,
     isLoading,
     error: error ? 'Could not load your saved subjects.' : null,
   };

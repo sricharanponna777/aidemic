@@ -1,8 +1,10 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase-server';
+import { getSessionUser } from '@/lib/sessionUser';
 import { createAdminClient } from '@/lib/supabase-admin';
 import { loadOwnedPaper } from '@/lib/papers/loadPaper';
 import { MAX_PAPER_PAGES, PAPER_SCANS_BUCKET } from '@/lib/papers/constants';
+import { readJsonObject } from '@/lib/requestBody';
 
 /**
  * Register or remove one uploaded page of a printed paper.
@@ -22,13 +24,18 @@ export async function POST(request: Request, { params }: { params: Promise<{ pap
 
   try {
     const supabase = await createClient();
-    const { data: authData, error: authError } = await supabase.auth.getUser();
+    const { data: authData, error: authError } = await getSessionUser(supabase);
     if (authError || !authData.user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-    const body = (await request.json()) as { storagePath?: unknown; pageIndex?: unknown };
+    const read = await readJsonObject(request);
+    if (read.error) return read.error;
+    const body = read.body as { storagePath?: unknown; pageIndex?: unknown };
     const storagePath = typeof body.storagePath === 'string' ? body.storagePath.trim() : '';
-    const rawIndex = typeof body.pageIndex === 'number' ? body.pageIndex : Number(body.pageIndex);
-    const pageIndex = Number.isFinite(rawIndex) ? Math.trunc(rawIndex) : -1;
+    // A whole number, or its digits as a string. Number() alone turned null into page 0,
+    // true into page 1 and 2.9 into page 2.
+    const rawIndex =
+      typeof body.pageIndex === 'number' ? body.pageIndex : typeof body.pageIndex === 'string' && /^\d+$/.test(body.pageIndex) ? Number(body.pageIndex) : NaN;
+    const pageIndex = Number.isInteger(rawIndex) ? rawIndex : -1;
 
     if (pageIndex < 0 || pageIndex >= MAX_PAPER_PAGES) {
       return NextResponse.json({ error: `A paper can hold at most ${MAX_PAPER_PAGES} pages.` }, { status: 400 });
@@ -74,7 +81,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ p
 
   try {
     const supabase = await createClient();
-    const { data: authData, error: authError } = await supabase.auth.getUser();
+    const { data: authData, error: authError } = await getSessionUser(supabase);
     if (authError || !authData.user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
     const pageId = new URL(request.url).searchParams.get('pageId') ?? '';
@@ -83,6 +90,12 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ p
     const admin = createAdminClient();
     const paper = await loadOwnedPaper(admin, paperId, authData.user.id);
     if (!paper) return NextResponse.json({ error: 'Paper not found.' }, { status: 404 });
+    // Removing a page resets the paper to uploaded/printed. On a marked paper that reopened
+    // transcription and marking, and marking it again wrote a second attempt and counted
+    // the same work as mastery evidence twice.
+    if (paper.status === 'marked') {
+      return NextResponse.json({ error: 'This paper has already been marked.' }, { status: 409 });
+    }
 
     const page = (paper.printed_paper_pages ?? []).find((item) => item.id === pageId);
     if (!page) return NextResponse.json({ error: 'Page not found.' }, { status: 404 });

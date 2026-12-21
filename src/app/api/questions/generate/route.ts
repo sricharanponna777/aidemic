@@ -1,15 +1,19 @@
 import { NextResponse, after } from 'next/server';
 import { createClient } from '@/lib/supabase-server';
+import { getSessionUser } from '@/lib/sessionUser';
 import { createAdminClient } from '@/lib/supabase-admin';
 import {
+  checkQuestionRequest,
   generateQuestionSet,
   isGenerationFailure,
   type GenerateQuestionsPayload,
   type GenerationStage,
 } from '@/app/api/ai/generate-questions/route';
-import { AI_DAILY_LIMITS, checkAiRateLimit } from '@/lib/ai/rateLimit';
+import { checkAiRateLimit } from '@/lib/ai/rateLimit';
+import { clampCount } from '@/lib/ai/validation';
+import { readJsonObject } from '@/lib/requestBody';
 import { createStageTimer } from '@/lib/ai/timing';
-import { MAX_AI_ERROR_TEXT, txt } from '@/lib/ai/text';
+import { txt } from '@/lib/ai/text';
 
 /**
  * Background practice-question generation for students.
@@ -42,17 +46,20 @@ const STAGE_STATUS: Record<GenerationStage, string> = {
 export async function POST(request: Request) {
   try {
     const supabase = await createClient();
-    const { data: authData, error: authError } = await supabase.auth.getUser();
+    const { data: authData, error: authError } = await getSessionUser(supabase);
     if (authError || !authData.user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-    const body = (await request.json()) as GenerateQuestionsPayload;
-    if (!body || typeof body !== 'object') {
-      return NextResponse.json({ error: 'Generation details are required.' }, { status: 400 });
-    }
+    const read = await readJsonObject(request);
+    if (read.error) return read.error;
+    const body = read.body as GenerateQuestionsPayload;
+    // Refused before the charge and before a job row exists: a request generation would
+    // refuse must cost neither a quota slot nor a doomed background job.
+    const problem = checkQuestionRequest(body);
+    if (problem) return NextResponse.json({ error: problem.error }, { status: problem.status });
 
     // Charged at request time, not on completion: the AI spend happens either
     // way, and a student who closes the tab must not get a free retry.
-    const { allowed } = await checkAiRateLimit(supabase, AI_DAILY_LIMITS.generateQuestions);
+    const { allowed } = await checkAiRateLimit(supabase, 'generateQuestions');
     if (!allowed) {
       return NextResponse.json({ error: 'Daily AI usage limit reached. Try again tomorrow.' }, { status: 429 });
     }
@@ -65,8 +72,9 @@ export async function POST(request: Request) {
         status: 'queued',
         request: body,
         // Lets the browser pace the progress bar against past runs of the same
-        // size rather than against whatever ran last.
-        question_count: body.questionCount ?? null,
+        // size rather than against whatever ran last. Clamped as generation clamps it:
+        // the column is an integer, so "abc" or 2.5 failed the insert.
+        question_count: clampCount(body.questionCount, 1, 20, 6),
       })
       .select('id')
       .single();
@@ -81,8 +89,8 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ success: true, jobId });
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Failed to start generation.';
-    return NextResponse.json({ error: txt(message, MAX_AI_ERROR_TEXT) }, { status: 500 });
+    console.error('[questions-generate] failed', err);
+    return NextResponse.json({ error: 'Failed to start generation.' }, { status: 500 });
   }
 }
 

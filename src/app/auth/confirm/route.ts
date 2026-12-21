@@ -1,6 +1,7 @@
 import type { EmailOtpType } from '@supabase/supabase-js';
 import { NextResponse, type NextRequest } from 'next/server';
 import { createClient } from '@/lib/supabase-server';
+import { safeNextPath } from '@/lib/safeRedirect';
 
 /**
  * Redeems the token hash carried by a Brevo-sent auth email.
@@ -16,9 +17,8 @@ export async function GET(request: NextRequest) {
   const { searchParams } = request.nextUrl;
   const tokenHash = searchParams.get('token_hash');
   const type = searchParams.get('type') as EmailOtpType | null;
-  const next = searchParams.get('next');
-  // Relative paths only: `next` comes off a URL anyone can edit.
-  const target = next?.startsWith('/') ? next : '/dashboard';
+  // `next` comes off a URL anyone can edit: only a path on this site is followed.
+  const target = safeNextPath(searchParams.get('next'));
 
   if (tokenHash && type) {
     const supabase = await createClient();

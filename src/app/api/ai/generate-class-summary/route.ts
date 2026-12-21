@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase-server';
+import { getSessionUser } from '@/lib/sessionUser';
 import { buildAIHeaders, getAIConfig, getMissingHostedKeyError } from '@/lib/ai/config';
 import {
   extractFromResponsesBody,
@@ -8,8 +9,9 @@ import {
   type ChatCompletionsResponseBody,
   type OpenAIResponseBody,
 } from '@/lib/ai/json';
-import { AI_DAILY_LIMITS, checkAiRateLimit } from '@/lib/ai/rateLimit';
+import { checkAiRateLimit } from '@/lib/ai/rateLimit';
 import { MAX_AI_ERROR_TEXT, txt } from '@/lib/ai/text';
+import { readJsonObject } from '@/lib/requestBody';
 
 type WeakTopicInput = { name?: string; avgScore?: number };
 type ClassSummaryInput = {
@@ -71,14 +73,20 @@ const coerceSummary = (value: unknown): SummaryResult | null => {
 
 const extractJson = (rawText: string): SummaryResult | null => extractJsonWithCoercer(rawText, coerceSummary);
 
+// Array elements come from the request body: a null or a bare value among them is dropped
+// rather than dereferenced, and percentages are held to 0-100.
+const objects = <T,>(value: unknown): T[] =>
+  (Array.isArray(value) ? value : []).filter((item): item is T => !!item && typeof item === 'object');
+const percent = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? Math.min(100, Math.max(0, Math.round(value))) : null);
+
 const normalizePayload = (raw: ClassSummaryPayload): ClassSummaryInput[] =>
-  (Array.isArray(raw.classes) ? raw.classes : []).slice(0, MAX_CLASSES).map((c) => ({
-    className: txt(c.className || 'Class', 80),
-    avgScore: typeof c.avgScore === 'number' ? Math.round(c.avgScore) : null,
-    completionRate: typeof c.completionRate === 'number' ? Math.round(c.completionRate) : null,
-    weakTopics: (Array.isArray(c.weakTopics) ? c.weakTopics : []).slice(0, MAX_WEAK_TOPICS).map((t) => ({
-      name: txt(t.name || 'Topic', 100),
-      avgScore: typeof t.avgScore === 'number' ? Math.round(t.avgScore) : 0,
+  objects<NonNullable<ClassSummaryPayload['classes']>[number]>(raw.classes).slice(0, MAX_CLASSES).map((c) => ({
+    className: txt(c.className || 'Class', 80) || 'Class',
+    avgScore: percent(c.avgScore),
+    completionRate: percent(c.completionRate),
+    weakTopics: objects<WeakTopicInput>(c.weakTopics).slice(0, MAX_WEAK_TOPICS).map((t) => ({
+      name: txt(t.name || 'Topic', 100) || 'Topic',
+      avgScore: percent(t.avgScore) ?? 0,
     })),
     atRiskCount: Number.isFinite(c.atRiskCount) ? Math.max(0, Math.round(c.atRiskCount as number)) : 0,
     notStartedCount: Number.isFinite(c.notStartedCount) ? Math.max(0, Math.round(c.notStartedCount as number)) : 0,
@@ -87,17 +95,18 @@ const normalizePayload = (raw: ClassSummaryPayload): ClassSummaryInput[] =>
 export async function POST(request: Request) {
   try {
     const supabase = await createClient();
-    const { data: authData, error: authError } = await supabase.auth.getUser();
+    const { data: authData, error: authError } = await getSessionUser(supabase);
     if (authError || !authData.user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-    const { allowed } = await checkAiRateLimit(supabase, AI_DAILY_LIMITS.classSummary);
-    if (!allowed) return NextResponse.json({ error: 'Daily AI usage limit reached. Try again tomorrow.' }, { status: 429 });
-
-    const rawBody = (await request.json()) as ClassSummaryPayload;
-    const classes = normalizePayload(rawBody);
+    const read = await readJsonObject(request);
+    if (read.error) return read.error;
+    const classes = normalizePayload(read.body as ClassSummaryPayload);
     if (classes.length === 0) {
       return NextResponse.json({ error: 'At least one class with data is required.' }, { status: 400 });
     }
+
+    const { allowed } = await checkAiRateLimit(supabase, 'classSummary');
+    if (!allowed) return NextResponse.json({ error: 'Daily AI usage limit reached. Try again tomorrow.' }, { status: 429 });
 
     const config = getAIConfig();
     const missingKeyError = getMissingHostedKeyError(config);
@@ -155,11 +164,11 @@ export async function POST(request: Request) {
       });
 
       if (!chatResponse.ok) {
-        const chatErrorText = await chatResponse.text();
-        return NextResponse.json({ error: txt(chatErrorText || 'AI summary failed.', MAX_AI_ERROR_TEXT) }, { status: 502 });
+        console.error('[class-summary] provider error', chatResponse.status, (await chatResponse.text()).slice(0, MAX_AI_ERROR_TEXT));
+        return NextResponse.json({ error: 'AI summary failed. Please try again.' }, { status: 502 });
       }
 
-      const chatBody = (await chatResponse.json()) as ChatCompletionsResponseBody;
+      const chatBody = (await chatResponse.json().catch(() => ({}))) as ChatCompletionsResponseBody;
       result = tryExtractWithCoercer(chatBody.choices?.[0]?.message?.parsed, coerceSummary, extractJson);
       if (!result) {
         const content = chatBody.choices?.[0]?.message?.content;
@@ -179,7 +188,7 @@ export async function POST(request: Request) {
       classNotes: result.classNotes.slice(0, MAX_CLASSES).map((c) => ({ className: txt(c.className, 80), note: txt(c.note, 280) })),
     });
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Failed to generate class summary.';
-    return NextResponse.json({ error: txt(message, MAX_AI_ERROR_TEXT) }, { status: 500 });
+    console.error('[class-summary] failed', err);
+    return NextResponse.json({ error: 'Failed to generate class summary.' }, { status: 500 });
   }
 }

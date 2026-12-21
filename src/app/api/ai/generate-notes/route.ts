@@ -3,12 +3,14 @@
 // not video. The table/bucket names are kept to avoid a heavy schema migration.
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase-server';
+import { getSessionUser } from '@/lib/sessionUser';
 import { buildAIHeaders, getAIConfig, getMissingHostedKeyError } from '@/lib/ai/config';
 import { buildCourseSection, promptSection } from '@/lib/ai/courseContext';
 import { getMajorTopicsForQualification, getQualificationTopicError } from '@/lib/ai/majorTopics';
-import { AI_DAILY_LIMITS, checkAiRateLimit } from '@/lib/ai/rateLimit';
+import { checkAiRateLimit } from '@/lib/ai/rateLimit';
 import { getTopicRelevanceError } from '@/lib/ai/topicRelevance';
-import { isDataAnalysisObjective } from '@/lib/ai/text';
+import { isDataAnalysisObjective, txt } from '@/lib/ai/text';
+import { readJsonObject } from '@/lib/requestBody';
 import { normalizeLatexControlCharacters } from '@/lib/mathText';
 import { parseJsonLenient } from '@/lib/ai/json';
 
@@ -41,6 +43,11 @@ export async function GET(request: Request) {
     }
 
     const supabase = await createClient();
+    const { data: { user } } = await getSessionUser(supabase);
+    if (!user) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
     const { data: row, error } = await supabase
       .from('generated_videos')
       .select('*')
@@ -60,7 +67,7 @@ export async function GET(request: Request) {
       {
         videoId: row.id,
         status: row.status,
-        slides: normalizeGeneratedSlides(row.video_url ? JSON.parse(row.video_url) : []),
+        slides: normalizeGeneratedSlides(parseStoredSlides(row.video_url)),
         script: normalizeGeneratedText(row.script_content || ''),
       },
       headers ? { headers } : undefined
@@ -75,8 +82,30 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    const body: NotesPayload = await request.json();
-    const { concept, subtopic, learningObjective, paper, subject, duration = '120', flashcardId, examBoard, examType, specification, mode = 'notes' } = body;
+    // Signed-out requests are refused before the body is read.
+    const supabase = await createClient();
+    const { data: { user } } = await getSessionUser(supabase);
+    if (!user) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
+    const read = await readJsonObject(request);
+    if (read.error) return read.error;
+    const body = read.body as NotesPayload;
+    // Every field reaches the prompt and the saved row, so each is typed and capped.
+    const concept = txt(body.concept, 200);
+    const subtopic = txt(body.subtopic, 200) || undefined;
+    const learningObjective = txt(body.learningObjective, 300) || undefined;
+    const paper = txt(body.paper, 30) || undefined;
+    const subject = txt(body.subject, 80);
+    const examBoard = txt(body.examBoard, 40) || undefined;
+    const examType = txt(body.examType, 40) || undefined;
+    const specification = txt(body.specification, 280) || undefined;
+    const mode = body.mode === undefined ? 'notes' : body.mode;
+    // `duration` is an INTEGER column: anything but a supported length was a failed insert
+    // after the generation had already been paid for.
+    const duration = SLIDES_PER_DURATION[String(body.duration ?? '120')] ? String(body.duration ?? '120') : '120';
+    const flashcardId = typeof body.flashcardId === 'string' && UUID.test(body.flashcardId) ? body.flashcardId : null;
 
     if (mode !== 'notes') {
       return NextResponse.json({ error: 'Only study notes generation is supported.' }, { status: 400 });
@@ -101,12 +130,6 @@ export async function POST(request: Request) {
       if (relevanceError) {
         return NextResponse.json({ error: relevanceError }, { status: 400 });
       }
-    }
-
-    const supabase = await createClient();
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
     // Every field below shapes the generation prompt, so an exact match here
@@ -140,12 +163,12 @@ export async function POST(request: Request) {
       return NextResponse.json({
         videoId: existing.id,
         status: 'completed',
-        slides: normalizeGeneratedSlides(existing.video_url ? JSON.parse(existing.video_url) : []),
+        slides: normalizeGeneratedSlides(parseStoredSlides(existing.video_url)),
         script: normalizeGeneratedText(existing.script_content || ''),
       });
     }
 
-    const { allowed } = await checkAiRateLimit(supabase, AI_DAILY_LIMITS.generateVideo);
+    const { allowed } = await checkAiRateLimit(supabase, 'generateVideo');
     if (!allowed) return NextResponse.json({ error: 'Daily AI usage limit reached. Try again tomorrow.' }, { status: 429 });
 
     const { script, slides } = await generateNotes(concept, subtopic, learningObjective, paper, subject, duration, examBoard, examType, specification);
@@ -154,7 +177,7 @@ export async function POST(request: Request) {
       .from('generated_videos')
       .insert({
         user_id: user.id,
-        flashcard_id: flashcardId ?? null,
+        flashcard_id: flashcardId,
         style: 'study-notes',
         service_used: 'ai-compatible',
         status: 'completed',
@@ -178,13 +201,24 @@ export async function POST(request: Request) {
       script,
     });
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'Generation failed';
-    console.error('Generation error:', message);
-    return NextResponse.json({ error: message }, { status: 500 });
+    console.error('Generation error:', error);
+    return NextResponse.json({ error: 'Notes generation failed. Please try again.' }, { status: 500 });
   }
 }
 
 // ── helpers ──────────────────────────────────────────────────────────────────
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Saved slides are JSON text; an older row that is not JSON shows no slides instead of a 500. */
+function parseStoredSlides(value: unknown): unknown {
+  if (typeof value !== 'string' || !value) return [];
+  try {
+    return JSON.parse(value);
+  } catch {
+    return [];
+  }
+}
 
 async function generateNotes(
   concept: string,
@@ -289,14 +323,14 @@ async function generateNotes(
         throw new Error((err as { error?: { message?: string } }).error?.message ?? `AI provider error ${response.status}`);
       }
 
-      const data = await response.json() as { choices: { message: { content: string } }[] };
-      const rawContent = data.choices[0].message.content;
-      const parsed = parseJsonLenient(rawContent) as {
-        script: string;
-        slides: string[];
+      const data = (await response.json().catch(() => null)) as { choices?: { message?: { content?: unknown } }[] } | null;
+      const rawContent = data?.choices?.[0]?.message?.content;
+      const parsed = ((typeof rawContent === 'string' ? parseJsonLenient(rawContent) : null) ?? {}) as {
+        script?: string;
+        slides?: string[];
       };
 
-      const script = normalizeGeneratedText(parsed.script);
+      const script = normalizeGeneratedText(typeof parsed.script === 'string' ? parsed.script : '');
       const slides = normalizeGeneratedSlides(parsed.slides).slice(0, slideCount);
       if (!script) throw new Error('The AI returned empty notes.');
       if (slides.length < slideCount) throw new Error(`The AI returned ${slides.length} of ${slideCount} checkpoints.`);

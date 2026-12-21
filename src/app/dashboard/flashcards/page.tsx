@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, Bot, Plus, Radar, Sparkles, Trash2, Brain, Layers } from 'lucide-react';
 import { Flashcard, FlashcardDeck } from '@/types';
 import { createClient } from '@/lib/supabase-client';
@@ -24,6 +24,8 @@ type StatusMessage = {
 
 export default function Flashcards() {
   const [decks, setDecks] = useState<Deck[]>([]);
+  const [creating, setCreating] = useState(false);
+  const creatingRef = useRef(false);
   const [isLoading, setIsLoading] = useState(true);
   const [query, setQuery] = useState('');
   const [sortBy, setSortBy] = useState<'recent' | 'name' | 'cards'>('recent');
@@ -110,7 +112,10 @@ export default function Flashcards() {
   }, [decks, query, sortBy]);
 
   const handleCreateDeck = async () => {
-    if (!newDeckName.trim()) return;
+    // A second click while the insert is in flight created a second deck.
+    if (!newDeckName.trim() || creatingRef.current) return;
+    creatingRef.current = true;
+    setCreating(true);
     try {
       const supabase = createClient();
       const {
@@ -142,6 +147,9 @@ export default function Flashcards() {
     } catch (err) {
       console.error('Unexpected error creating deck', err);
       setStatus({ tone: 'error', text: 'Unable to create deck right now.' });
+    } finally {
+      creatingRef.current = false;
+      setCreating(false);
     }
   };
 
@@ -287,7 +295,9 @@ export default function Flashcards() {
 
               <div className="mt-auto flex items-center justify-between gap-3 pt-4">
                 <p className="font-mono text-[11px] text-content-subtle">
-                  Updated {new Date(deck.updated_at || deck.created_at || '').toLocaleDateString()}
+                  {deck.updated_at || deck.created_at
+                    ? `Updated ${new Date((deck.updated_at || deck.created_at) as string).toLocaleDateString()}`
+                    : 'Not updated yet'}
                 </p>
                 <Link href={`/dashboard/flashcards/${deck.id}`} className={buttonStyles({ variant: 'primary', size: 'sm' })}>
                   Open deck
@@ -332,7 +342,7 @@ export default function Flashcards() {
               <Button variant="secondary" onClick={() => setShowCreate(false)}>
                 Cancel
               </Button>
-              <Button onClick={handleCreateDeck}>Create</Button>
+              <Button onClick={handleCreateDeck} disabled={creating}>Create</Button>
             </div>
           </div>
         </div>

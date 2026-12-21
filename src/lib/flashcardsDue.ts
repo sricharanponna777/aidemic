@@ -36,4 +36,6 @@ export const selectDueCards = <T extends DueCard>(
   cards: readonly T[],
   now: Date,
   limit = MAX_DAILY_REVIEW_FLASHCARDS
-): T[] => cards.filter((card) => isCardDue(card.next_review_date, now)).slice(0, limit);
+): T[] =>
+  // slice(0, -1) would drop the last due card instead of returning none.
+  limit > 0 ? cards.filter((card) => isCardDue(card.next_review_date, now)).slice(0, limit) : [];

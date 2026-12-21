@@ -1,10 +1,12 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase-server';
+import { getSessionUser } from '@/lib/sessionUser';
 import { createAdminClient } from '@/lib/supabase-admin';
 import { rebuildSubtopicMastery, recordMasteryEvents } from '@/lib/mastery/record';
 import { outcomeFromSelfRating } from '@/lib/mastery';
 import { isSelfRating, shouldEmitSelfRatingEvent } from '@/lib/mastery/fromSelfRating';
 import { studentStudiesSubtopic } from '@/lib/curriculum/enrolment';
+import { readJsonObject } from '@/lib/requestBody';
 
 /**
  * Record a red/amber/green self-rating against a curriculum subtopic.
@@ -22,10 +24,12 @@ type SelfRatingPayload = { subtopicId?: unknown; rating?: unknown };
 export async function POST(request: Request) {
   try {
     const supabase = await createClient();
-    const { data: authData, error: authError } = await supabase.auth.getUser();
+    const { data: authData, error: authError } = await getSessionUser(supabase);
     if (authError || !authData.user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-    const body = (await request.json().catch(() => ({}))) as SelfRatingPayload;
+    const read = await readJsonObject(request);
+    if (read.error) return read.error;
+    const body = read.body as SelfRatingPayload;
     const subtopicId = typeof body.subtopicId === 'string' ? body.subtopicId : '';
     const rating = body.rating;
 
@@ -126,10 +130,12 @@ type ClearPayload = { subtopicId?: unknown };
 export async function DELETE(request: Request) {
   try {
     const supabase = await createClient();
-    const { data: authData, error: authError } = await supabase.auth.getUser();
+    const { data: authData, error: authError } = await getSessionUser(supabase);
     if (authError || !authData.user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-    const body = (await request.json().catch(() => ({}))) as ClearPayload;
+    const read = await readJsonObject(request);
+    if (read.error) return read.error;
+    const body = read.body as ClearPayload;
     const subtopicId = typeof body.subtopicId === 'string' ? body.subtopicId : '';
     if (!subtopicId) return NextResponse.json({ error: 'subtopicId is required.' }, { status: 400 });
 

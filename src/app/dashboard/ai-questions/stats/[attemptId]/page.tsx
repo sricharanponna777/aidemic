@@ -184,8 +184,9 @@ export default function AttemptDetailPage() {
           {weaknessItems.length === 0 ? (
             <li className="text-content-subtle">No weakness analysis recorded.</li>
           ) : (
-            weaknessItems.map((item) => (
-              <li key={item} className="flex gap-2">
+            // Keyed by position too: the model can repeat a line, and React drops a repeated key.
+            weaknessItems.map((item, index) => (
+              <li key={`${index}:${item}`} className="flex gap-2">
                 <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-danger" />
                 <span>{item}</span>
               </li>
@@ -198,8 +199,8 @@ export default function AttemptDetailPage() {
         <PanelHeading as="h3">Grade boost advice</PanelHeading>
         <ul className="mt-3 space-y-2 text-[13px] text-content-muted">
           {detail.report?.gradeBoostAdvice?.length ? (
-            detail.report.gradeBoostAdvice.map((item) => (
-              <li key={item} className="flex gap-2">
+            detail.report.gradeBoostAdvice.map((item, index) => (
+              <li key={`${index}:${item}`} className="flex gap-2">
                 <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-success" />
                 <span>{item}</span>
               </li>

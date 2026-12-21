@@ -129,8 +129,8 @@ const isClientError = (status: number) => status >= 400 && status < 500;
 const chargedQuota = () => harness.state.rpcs.some((call) => call.name === 'increment_ai_usage');
 
 async function call(route: RouteCase, body?: unknown, extraHeaders: Record<string, string> = {}) {
-  const module = await route.load();
-  const handler = module[route.method] as Handler;
+  const mod = await route.load();
+  const handler = mod[route.method] as Handler;
   const headers = route.auth === 'secret' ? { 'x-api-key': 'boundary-secret', ...extraHeaders } : extraHeaders;
   const request = await makeRequest(route.path, { method: route.method, body, headers });
   return invoke(handler, request, route.params);
@@ -230,12 +230,12 @@ describe.each(ROUTES.filter((route) => route.body))('$method $path with a bad bo
 describe.each(ROUTES.filter((route) => route.params))('$method $path with a bad id', (route) => {
   it('answers a 4xx for an id that is not a UUID', async () => {
     const params = Object.fromEntries(Object.keys(route.params ?? {}).map((key) => [key, "1' OR '1'='1"]));
-    const module = await route.load();
+    const mod = await route.load();
     const request = await makeRequest(route.path.replace(ID, 'not-a-uuid'), {
       method: route.method,
       body: route.body ? { pageIndex: 0, storagePath: 'x', overrides: [] } : undefined,
     });
-    const result = await invoke(module[route.method] as Handler, request, params);
+    const result = await invoke(mod[route.method] as Handler, request, params);
     expect(result.threw, `${label(route)} threw`).toBeUndefined();
     expect(isClientError(result.status), `${label(route)} answered ${result.status}: ${result.text.slice(0, 200)}`).toBe(true);
   });
@@ -255,6 +255,27 @@ describe('POST /api/auth', () => {
       'content-type': 'text/plain',
       origin: 'https://evil.example',
     });
+    expect(result.status).toBe(403);
+  });
+
+  it.each([
+    // `next start` rebuilds request.url from its bind address (localhost) whatever host the
+    // browser used; the first version of this check compared against it and refused these.
+    ['a host other than the bind address', { host: '127.0.0.1:3100', origin: 'http://127.0.0.1:3100' }],
+    ['a request forwarded by a proxy', { host: 'internal:8080', 'x-forwarded-host': 'aidemic.example', origin: 'https://aidemic.example' }],
+  ])('accepts its own page from %s', async (_name, headers) => {
+    const route = ROUTES.find((r) => r.path === '/api/auth')!;
+    const result = await call(route, { access_token: 'expired', refresh_token: 'expired' }, headers);
+    // Past the origin check: the harness's Supabase then refuses the tokens.
+    expect(result.status).toBe(401);
+  });
+
+  it.each([
+    ['an opaque origin', { origin: 'null' }],
+    ['a look-alike host', { host: 'aidemic.example', origin: 'https://aidemic.example.evil.example' }],
+  ])('refuses %s', async (_name, headers) => {
+    const route = ROUTES.find((r) => r.path === '/api/auth')!;
+    const result = await call(route, { access_token: 'a', refresh_token: 'b' }, headers);
     expect(result.status).toBe(403);
   });
 });

@@ -4,7 +4,6 @@ import {
   allocate,
   changeSelection,
   leaves,
-  moveSelections,
   parsePapers,
   fixedMarkScheme,
   questionMarks,
@@ -98,17 +97,6 @@ describe('custom syllabuses', () => {
     expect(questionMarks(10, 0)).toEqual([]);
     expect(questionMarks(0, 2)).toEqual([]);
     expect(new Set(questionMarks(80, 4)).size).toBeGreaterThan(1);
-  });
-  it('merges a short third paper without losing settings or duplicating shared choices', () => {
-    const out = moveSelections([two, three], three.id, two.id, three.selected, true);
-    expect(out).toEqual([{ ...two, selected: ['urban', 'methods', 'data'] }]);
-    expect(three.selected).toEqual(['methods', 'data']);
-  });
-  it('can move a subset and leave the source and overlap in place', () => {
-    expect(moveSelections([two, three], three.id, two.id, ['data'], false)).toEqual([
-      { ...two, selected: ['urban', 'methods', 'data'] },
-      { ...three, selected: ['methods'] },
-    ]);
   });
   it('rejects forged choices, duplicate paper ids and invalid limits while permitting empty drafts', () => {
     expect(parsePapers([two, three], topics)).toEqual([two, three]);

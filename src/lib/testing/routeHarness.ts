@@ -27,6 +27,8 @@ export interface RecordedQuery {
   values?: unknown;
   filters: Array<[string, unknown[]]>;
   terminal: 'many' | 'single' | 'maybeSingle';
+  /** `.select()` after a mutation: the written rows come back. */
+  returning?: boolean;
 }
 
 export interface QueryResult {
@@ -95,6 +97,14 @@ function invalidUuidIn(query: RecordedQuery): QueryResult['error'] | null {
 }
 
 function defaultResult(query: RecordedQuery): QueryResult {
+  // An insert that Postgres accepted hands back the rows it wrote, as `.select()` asks.
+  if (query.returning && (query.action === 'insert' || query.action === 'upsert')) {
+    const rows = (Array.isArray(query.values) ? query.values : [query.values]).map((row) => ({
+      id: crypto.randomUUID(),
+      ...(row && typeof row === 'object' ? row : {}),
+    }));
+    return { data: query.terminal === 'many' ? rows : (rows[0] ?? null), error: null, count: rows.length };
+  }
   if (query.terminal === 'single') {
     return { data: null, error: { code: 'PGRST116', message: 'JSON object requested, multiple (or no) rows returned' } };
   }
@@ -137,7 +147,9 @@ export function createRouteHarness() {
               query.values = args[0];
             } else if (prop === 'single' || prop === 'maybeSingle') {
               query.terminal = prop;
-            } else if (prop !== 'select') {
+            } else if (prop === 'select') {
+              if (MUTATIONS.has(query.action)) query.returning = true;
+            } else {
               query.filters.push([prop, args]);
             }
             return proxy;

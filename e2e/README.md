@@ -74,6 +74,12 @@ qualification → board → subject → specification tree already populated. Th
 matters: `subjects.spec.ts` calls `resolveSpecificationId()`, which fails
 against an unseeded database.
 
+> **Caveat (checked 2026-12-21):** the replay does not complete today. Five core
+> tables — `user_profiles`, `flashcards`, `flashcard_decks`, `study_sessions` and
+> `generated_videos` — are created only in the legacy `queries.sql`, so the first
+> migration that alters one of them fails on an empty branch. A branch needs a
+> baseline migration that creates those tables before this step works.
+
 **2. Point a preview deployment at that branch** — `NEXT_PUBLIC_SUPABASE_URL`,
 `NEXT_PUBLIC_SUPABASE_ANON_KEY`, and `SUPABASE_SERVICE_ROLE_KEY` from the
 branch, not the parent project.

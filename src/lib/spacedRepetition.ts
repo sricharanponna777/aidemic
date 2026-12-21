@@ -33,10 +33,16 @@ const LEARNING_STEP_GOOD_DAYS = 10 / 1440; // 10 minutes
 const GRADUATING_INTERVAL_DAYS = 1;
 const EASY_GRADUATING_INTERVAL_DAYS = 4;
 
+// flashcards.ease_factor is numeric(3,2): 9.99 is the most it can hold, and an "easy" review
+// past it failed the update on every later review of that card.
+const MAX_EASE_FACTOR = 9.99;
+
 function clampQuality(quality: number): 0 | 1 | 2 | 3 {
-  if (quality <= 0) return 0;
+  // A fraction or NaN fell through to the Good branch while times_correct read the raw
+  // value as wrong; a grade is a whole number, and an unreadable one counts as Again.
+  if (!Number.isFinite(quality) || quality <= 0) return 0;
   if (quality >= 3) return 3;
-  return quality as 1 | 2;
+  return Math.round(quality) as 1 | 2;
 }
 
 function addDays(date: Date, days: number): Date {
@@ -137,7 +143,7 @@ function computeNextState(prev: CardSRState, quality: number, now: Date): CardSR
 
     if (q === 3) {
       // Easy: ease +15 percentage points, interval * ease * easy bonus.
-      ease_factor = Math.max(1.3, ease_factor + 0.15);
+      ease_factor = Math.min(MAX_EASE_FACTOR, Math.max(1.3, ease_factor + 0.15));
       const easyInterval = currentInterval * ease_factor * EASY_BONUS * INTERVAL_MODIFIER;
       interval_days = clampInterval(Math.max(previousInterval + 1, easyInterval));
     } else {
@@ -179,7 +185,7 @@ export function updateSpacedRepetition(
     consecutive_correct: updated.consecutive_correct,
     last_studied_at: now.toISOString(),
     times_studied: (prev.times_studied || 0) + 1,
-    times_correct: (prev.times_correct || 0) + (quality >= 2 ? 1 : 0),
+    times_correct: (prev.times_correct || 0) + (clampQuality(quality) >= 2 ? 1 : 0),
   };
 }
 
@@ -311,7 +317,9 @@ export function calculateGoalProgress(
   dailyGoal: number,
   weeklyStreak: number
 ): { percentage: number; message: string; achieved: boolean } {
-  const safeGoal = Math.max(1, dailyGoal);
+  // A missing goal or count (NaN) printed "5/NaN"; treat them as 1 and 0.
+  const safeGoal = Number.isFinite(dailyGoal) ? Math.max(1, dailyGoal) : 1;
+  cardsStudiedToday = Number.isFinite(cardsStudiedToday) ? Math.max(0, cardsStudiedToday) : 0;
   const percentage = Math.min(100, (cardsStudiedToday / safeGoal) * 100);
   const achieved = cardsStudiedToday >= safeGoal;
 

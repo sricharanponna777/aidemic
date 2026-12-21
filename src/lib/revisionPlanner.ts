@@ -53,16 +53,22 @@ function toDateOnly(d: Date): string {
 function parseDate(iso: string | null): Date | null {
   if (!iso) return null;
   const d = new Date(`${iso}T00:00:00Z`);
-  return Number.isNaN(d.getTime()) ? null : d;
+  // "2026-02-30" parses -- as 2 March. A date that does not survive the round trip is not one.
+  return Number.isNaN(d.getTime()) || toDateOnly(d) !== iso ? null : d;
+}
+
+/** Midnight UTC of the calendar day `from` falls on where the student is. The UTC day
+ *  was wrong for the first hour after midnight in BST (5½ in IST): the exam day still
+ *  read "1 day" and plans started on yesterday. */
+function localDay(from: Date): number {
+  return Date.UTC(from.getFullYear(), from.getMonth(), from.getDate());
 }
 
 /** Whole days from `from` until a subject's exam; null when no/!past exam date. */
 export function daysUntilExam(examDate: string | null, from: Date = new Date()): number | null {
   const exam = parseDate(examDate);
   if (!exam) return null;
-  const start = new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth(), from.getUTCDate()));
-  const diff = Math.round((exam.getTime() - start.getTime()) / DAY_MS);
-  return diff;
+  return Math.round((exam.getTime() - localDay(from)) / DAY_MS);
 }
 
 /**
@@ -123,19 +129,22 @@ export function buildRevisionPlan(
   if (active.length === 0) return [];
 
   const totalWeight = active.reduce((sum, s) => sum + s.weight, 0);
-  const totalSessions = Math.round((sessionsPerWeek / 7) * horizonDays);
+  const perDay = (Number.isFinite(sessionsPerWeek) && sessionsPerWeek > 0 ? sessionsPerWeek : 7) / 7;
+  const startDay = localDay(from);
 
   const items: PlanItem[] = [];
 
   for (const { subject, weight, days } of active) {
-    const subjectSessions = Math.max(1, Math.round((weight / totalWeight) * totalSessions));
     // Only schedule up to the exam (or the horizon, whichever is sooner).
     const window = Math.max(1, Math.min(days as number, horizonDays));
+    // The subject's share of the sessions that fit in ITS window. Sizing by the full
+    // horizon put all 28 of an exam-tomorrow subject's sessions on today.
+    const subjectSessions = Math.max(1, Math.round((weight / totalWeight) * perDay * window));
     const spacing = window / subjectSessions;
 
     for (let i = 0; i < subjectSessions; i++) {
       const dayOffset = Math.min(window - 1, Math.round(i * spacing));
-      const plannedDate = toDateOnly(new Date(from.getTime() + dayOffset * DAY_MS));
+      const plannedDate = toDateOnly(new Date(startDay + dayOffset * DAY_MS));
       const topicIndex = subject.weakTopics.length > 0 ? i % subject.weakTopics.length : -1;
       const topic = topicIndex >= 0 ? subject.weakTopics[topicIndex] : null;
       items.push({

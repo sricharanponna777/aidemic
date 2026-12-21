@@ -11,7 +11,7 @@ type ParentChildContextValue = {
   selectedStudentId: string | null;
   setSelectedStudentId: (id: string) => void;
   loading: boolean;
-  linkChild: (identifier: string) => Promise<{ error?: string; studentName?: string }>;
+  linkChild: (identifier: string) => Promise<{ error?: string }>;
   /** Re-read the link list. The acceptance happens in the child's browser. */
   refresh: () => Promise<void>;
 };
@@ -148,10 +148,10 @@ export function ParentChildProvider({ children }: { children: React.ReactNode })
   }, [session, refresh, students.length]);
 
   const linkChild = useCallback(
-    async (identifier: string): Promise<{ error?: string; studentName?: string }> => {
+    async (identifier: string): Promise<{ error?: string }> => {
       if (!session) return { error: 'Not signed in.' };
 
-      const { data, error } = await supabase.rpc('request_parent_link', { p_identifier: identifier.trim() });
+      const { error } = await supabase.rpc('request_parent_link', { p_identifier: identifier.trim() });
 
       if (error) {
         return {
@@ -169,10 +169,9 @@ export function ParentChildProvider({ children }: { children: React.ReactNode })
         };
       }
 
-      // Don't refresh students here — the request is pending, not linked yet.
-      // Return the student's display name so the UI can show a confirmation message.
-      const studentName = (data as Array<{ student_display_name: string }>)?.[0]?.student_display_name;
-      return { studentName };
+      // Don't refresh students here — the request is pending, not linked yet. It names no
+      // one: the student's details reach this parent only once they accept.
+      return {};
     },
     [session, supabase]
   );

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase-server';
+import { getSessionUser } from '@/lib/sessionUser';
 import { resolveDiagramSpec } from '@/lib/ai/diagramTemplate';
 import { toStudentSafeDiagramSpec, toStudentSafePlotSpec } from '@/lib/assignments/studentSafeSpecs';
 import type { DiagramSpec, DiagramTemplateSelection, PlotSpec } from '@/types';
@@ -45,10 +46,23 @@ function sanitizeQuestion(question: StoredQuestion, seed: string) {
   };
 }
 
-export async function GET(request: Request, { params }: { params: Promise<{ assignmentId: string }> }) {
+type Context = { params: Promise<{ assignmentId: string }> };
+
+export async function GET(_request: Request, context: Context) {
+  // Every other route answers an unexpected failure with JSON the page can show; this one
+  // threw, and the page's res.json() then failed on Next's empty 500.
+  try {
+    return await loadAssignment(context);
+  } catch (err) {
+    console.error('[assignments] load failed', err);
+    return NextResponse.json({ error: 'Could not load this assignment.' }, { status: 500 });
+  }
+}
+
+async function loadAssignment({ params }: Context) {
   const { assignmentId } = await params;
   const supabase = await createClient();
-  const { data: authData, error: authError } = await supabase.auth.getUser();
+  const { data: authData, error: authError } = await getSessionUser(supabase);
   if (authError || !authData.user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
   const { data: assignmentRow, error: assignmentError } = await supabase
