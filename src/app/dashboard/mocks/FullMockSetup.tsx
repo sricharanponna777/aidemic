@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Clock, Lock, Radar } from 'lucide-react';
+import { Clock, Radar } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { fieldStyles } from '@/components/ui/field';
 import { Chip, MonoLabel, Panel, PanelHeading, Stat, WorkspaceBody } from '@/components/ui/telemetry';
@@ -52,7 +52,6 @@ export function FullMockSetup({
           <Stat label="Time in all" value={timeAllowed(minutes)} />
           <Panel className="space-y-2 text-sm text-content-muted">
             <p className="flex items-start gap-2">
-              <Lock className="mt-0.5 size-4 shrink-0" />
               Topics, marks and timing follow the exam board&apos;s papers and cannot be changed.
             </p>
             {open.length > 0 && (
@@ -149,7 +148,6 @@ export function FullMockSetup({
             {done ? 'Each paper is generated when you open it.' : 'Choose an option for every section first.'}
           </p>
           <Button disabled={!done || !title.trim()} onClick={() => create(title.trim(), choices)}>
-            <Lock className="size-4" />
             Create full mock
           </Button>
         </div>
