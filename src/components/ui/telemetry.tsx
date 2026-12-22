@@ -174,9 +174,9 @@ export function WorkspaceBody({ aside, children }: { aside?: ReactNode; children
 type PageLink = { href: string; label: string };
 
 /** The pages either side of this one, as a strip at the top of the work column:
- *  filled and bold, so they read as buttons rather than footnotes. */
+ *  bold buttons, so they read as buttons rather than footnotes. */
 export function PageLinks({ back, next = [] }: { back?: PageLink; next?: PageLink[] }) {
-  const style = buttonStyles({ size: 'sm', className: 'font-bold!' });
+  const style = buttonStyles({ variant: 'secondary', size: 'sm', className: 'font-bold!' });
   return (
     <nav
       aria-label="Related pages"

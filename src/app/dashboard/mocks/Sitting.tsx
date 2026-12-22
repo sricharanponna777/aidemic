@@ -221,11 +221,12 @@ export function Sitting({
         >
           <div className="space-y-5 p-5">
             <div className="flex justify-between">
-              <Button className="font-bold!" disabled={!index} onClick={() => setIndex(index - 1)}>
+              <Button variant="secondary" className="font-bold!" disabled={!index} onClick={() => setIndex(index - 1)}>
                 <ChevronLeft className="size-4" />
                 Previous
               </Button>
               <Button
+                variant="secondary"
                 className="font-bold!"
                 disabled={index === answers.length - 1}
                 onClick={() => setIndex(index + 1)}
