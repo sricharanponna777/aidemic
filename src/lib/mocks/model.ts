@@ -2,7 +2,14 @@ import type { StudentSafePaperQuestion } from '@/types';
 import { getLargestPaperMarks, type UserSubject } from '@/lib/ai/subjectConfig';
 
 export const FIXED_TOTAL = 80;
-export const MAX_QUESTIONS = 20;
+/**
+ * The most questions a mock paper may have: past any real paper's count (AQA GCSE Combined
+ * Science's 70 marks run to about 35). Generation runs in batches at once, so a paper's
+ * time does not grow with its length. Marking reads the same cap.
+ */
+export const MAX_QUESTIONS = 60;
+/** The marks from which a question is an extended response, and may test two topics together. */
+export const LINK_FROM = 6;
 /** The limit where the app does not know a course's real papers (India's courses): 1.5 × 80. */
 export const MAX_TOTAL = 120;
 
@@ -24,11 +31,16 @@ export const AQA_ENGLISH_LANGUAGE_PAPERS: Topic[] = [
   { id: 'aqa-2', name: 'Paper 2 · Viewpoints and perspectives', children: [] },
 ];
 
+/**
+ * AQA GCSE English Language's questions, as its two real papers set them (8700 specification,
+ * checked 22 December 2026). Kept here rather than read from realPapers.ts, which the browser
+ * does not load; realPapers.test.ts pins the two to each other.
+ */
 export function fixedMarkScheme(course: UserSubject, selected: string[]) {
   if (course.subject !== 'english language' || course.exam_board !== 'aqa' || course.exam_type !== 'gcse')
     return null;
   if (selected.length !== 1) return [];
-  if (selected[0] === 'aqa-1') return [1, 1, 1, 1, 8, 8, 20, 40];
+  if (selected[0] === 'aqa-1') return [4, 8, 8, 20, 40];
   if (selected[0] === 'aqa-2') return [4, 8, 12, 16, 40];
   return [];
 }
@@ -64,9 +76,9 @@ export type Report = {
 };
 export type RunView = {
   id: string;
-  /** `printed`: being sat on paper, through the printed paper `printedPaperId`. Not pending:
-   *  a sheet can sit on a desk for days without blocking edits to the mock's other papers,
-   *  though the next paper stays locked until it is marked (`outOfOrder`). */
+  /** `printed`: being sat on paper, through the printed paper `printedPaperId`. Not pending,
+   *  since a sheet can sit on a desk for days, but the next paper stays locked until it is
+   *  marked (`outOfOrder`). */
   state: 'ready' | 'live' | 'locked' | 'marked' | 'unanswered' | 'printed';
   printedPaperId?: string;
   marks: number;
@@ -103,7 +115,7 @@ export function outOfOrder(
   if (!before || state === 'marked' || state === 'unanswered') return null;
   return state === 'printed'
     ? 'Upload your answers to ' + before.name + ' and have them marked to unlock this paper.'
-    : 'Finish ' + before.name + ' to unlock this paper.';
+    : 'Please finish ' + before.name + ' to unlock this paper.';
 }
 export const durations = [30, 45, 60, 90];
 /** "1 hour 45 minutes", the way a real paper's cover states its time allowed. */
@@ -127,12 +139,16 @@ export const union = (ids: string[], more: string[]) => [...new Set([...ids, ...
 export const changeSelection = (ids: string[], more: string[], checked: boolean) =>
   checked ? union(ids, more) : ids.filter((id) => !more.includes(id));
 
-// Aim for four marks per question, expanding to cover more selections when possible.
+// Aim for four marks per question, expanding to cover more selections when possible, but
+// never below two marks a question on average: a paper of one-mark items is not an exam.
 // Shift some marks from early items to later ones for a mix of short and extended responses.
 export function questionMarks(total: number, selections: number) {
   // The course's limit is checked where the paper is accepted; here any whole total plans.
   if (!Number.isInteger(total) || total < 1 || !selections) return [];
-  return spreadMarks(total, Math.min(MAX_QUESTIONS, total, Math.max(selections, Math.ceil(total / 4))));
+  return spreadMarks(
+    total,
+    Math.min(MAX_QUESTIONS, Math.max(1, Math.floor(total / 2)), Math.max(selections, Math.ceil(total / 4)))
+  );
 }
 
 /** `total` marks over exactly `count` questions, short ones first and extended ones last. */
@@ -145,6 +161,19 @@ export function spreadMarks(total: number, count: number) {
     const shift = Math.min(Math.floor(base / 2), 40 - marks[end]);
     marks[i] -= shift;
     marks[end] += shift;
+  }
+  // A paper averaging three marks a question or more ends on extended responses, as a real
+  // one does. Where the spread above leaves none worth LINK_FROM, its shortest questions
+  // give marks to its last one in eight until they are.
+  if (base >= 3 && Math.max(...marks) < LINK_FROM) {
+    let donor = 0;
+    for (let end = count - 1; end >= count - Math.max(1, Math.floor(count / 8)); end--)
+      while (marks[end] < LINK_FROM) {
+        while (donor < end && marks[donor] <= 1) donor++;
+        if (donor >= end) return marks;
+        marks[donor]--;
+        marks[end]++;
+      }
   }
   return marks;
 }
@@ -170,7 +199,34 @@ export function allocate(topics: Topic[], paper: Paper, markScheme: number[] | n
   }
   if (!order.length) return [];
   const plan = markScheme ?? questionMarks(paper.totalMarks, order.length);
-  return plan.map((marks, i) => ({ ...order[i % order.length], marks }));
+  const slots = plan.map((marks, i) => ({ ...order[i % order.length], marks }));
+  return markScheme ? slots : linkTopics(slots, order);
+}
+
+/**
+ * Every other question worth LINK_FROM marks or more also tests a second topic: the next one
+ * in the paper's order from a different topic, or failing that a different subtopic. Real
+ * papers set their longer questions across topics like this, while their short questions
+ * keep one focus. The first topic stays the question's curriculum id.
+ */
+export function linkTopics<S extends { id: string; topic: string; focus: string; marks: number }>(
+  slots: S[],
+  order: Omit<S, 'marks'>[]
+): S[] {
+  let long = 0;
+  return slots.map((slot, i) => {
+    if (slot.marks < LINK_FROM || long++ % 2) return slot;
+    const at = i % order.length;
+    const next = (match: (o: Omit<S, 'marks'>) => boolean) => {
+      for (let step = 1; step < order.length; step++) {
+        const other = order[(at + step) % order.length];
+        if (match(other)) return other;
+      }
+      return null;
+    };
+    const other = next((o) => o.topic !== slot.topic) ?? next((o) => o.id !== slot.id);
+    return other ? { ...slot, focus: slot.focus + '; linked with ' + other.focus } : slot;
+  });
 }
 
 export function parsePapers(raw: unknown, topics: Topic[], course?: UserSubject): Paper[] | null {
@@ -205,11 +261,9 @@ export function parsePapers(raw: unknown, topics: Topic[], course?: UserSubject)
   }
   return papers;
 }
-export function sameSettings(a: Paper, b: Paper) {
-  return (
-    a.minutes === b.minutes &&
-    a.totalMarks === b.totalMarks &&
-    a.selected.length === b.selected.length &&
-    a.selected.every((id) => b.selected.includes(id))
-  );
-}
+/**
+ * Whether a paper can be generated: its syllabus gives it at least one question. A mock
+ * cannot be edited once it is created, so it is created only from papers that can be.
+ */
+export const sittable = (topics: Topic[], paper: Paper, course: UserSubject) =>
+  allocate(topics, paper, fixedMarkScheme(course, paper.selected)).length > 0;

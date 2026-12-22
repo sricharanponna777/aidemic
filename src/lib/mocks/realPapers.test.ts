@@ -3,6 +3,8 @@ import { getSavedSpecEntry, getSavedSpecName, specifications, type UserSubject }
 import { getMajorTopicsForSubject, isEnglishLiteratureSubject } from '@/lib/ai/majorTopics';
 import { AQA_ENGLISH_LANGUAGE_PAPERS, fixedMarkScheme, MAX_QUESTIONS } from './model';
 import { choicesOf, fullMockStatus, REAL_PAPERS } from './realPapers';
+import { hasSetText } from '@/lib/setTexts';
+import { ANTHOLOGIES } from '@/lib/setTexts/anthologies';
 
 /**
  * Every GCSE and A-Level course the app offers, as a student would hold it. The legacy
@@ -60,7 +62,7 @@ describe('real papers', () => {
         expect(paper.minutes, label).toBeGreaterThanOrEqual(30);
         expect(paper.minutes, label).toBeLessThanOrEqual(180);
         expect(paper.blocks.reduce((sum, b) => sum + b.marks, 0), label).toBe(paper.marks);
-        // Fixed questions plus at least one for every open block fit the generator's 20.
+        // Fixed questions plus at least one for every open block fit a mock's MAX_QUESTIONS.
         const fixed = paper.blocks.reduce((sum, b) => sum + (b.questions?.length ?? 0), 0);
         expect(fixed + paper.blocks.filter((b) => !b.questions).length, label).toBeLessThanOrEqual(MAX_QUESTIONS);
         for (const block of paper.blocks) {
@@ -96,5 +98,54 @@ describe('real papers', () => {
   it('names no course the registry does not offer', () => {
     const offered = new Set(courses.map((c) => c.spec_name));
     for (const name of Object.keys(REAL_PAPERS)) expect(offered.has(name), name).toBe(true);
+  });
+
+  it('sets every English paper as the real one: a task for each question, and its texts', () => {
+    const english = Object.keys(REAL_PAPERS).filter((name) => name.includes('English'));
+    expect(english).toHaveLength(9);
+    for (const name of english)
+      for (const paper of REAL_PAPERS[name])
+        for (const block of paper.blocks) {
+          const label = `${name} ${paper.name} ${block.label ?? ''}`;
+          expect(block.tasks?.length, label).toBe(block.questions?.length);
+          for (const task of block.tasks ?? []) {
+            expect(task.ask.length, label).toBeGreaterThan(40);
+            if (task.choice) expect(task.choice, label).toBeGreaterThanOrEqual(2);
+          }
+          const names = [...(block.topics ?? []), ...choicesOf(block).flatMap((c) => c.options)];
+          for (const given of block.given ?? []) {
+            if (given.kind === 'anthology-poem')
+              // The student's cluster always has its poem list.
+              expect(names.filter((n) => ANTHOLOGIES[name]?.[n]).length, label).toBe(
+                choicesOf(block).flatMap((c) => c.options).length || 1
+              );
+            if (given.kind === 'unseen') expect(given.brief.length, label).toBeGreaterThan(60);
+          }
+          // The first block of a paper is not set on an earlier one.
+          if (block === paper.blocks[0]) expect(block.follows, label).toBeFalsy();
+        }
+  });
+
+  it('prints an extract from every public-domain set text, and names only the ones in copyright', () => {
+    const named = new Set<string>();
+    for (const [name, papers] of Object.entries(REAL_PAPERS))
+      for (const paper of papers)
+        for (const block of paper.blocks)
+          if (block.given?.some((g) => g.kind === 'extract'))
+            for (const text of choicesOf(block).flatMap((c) => c.options)) if (!hasSetText(text)) named.add(`${name}: ${text}`);
+    expect([...named].sort()).toEqual([
+      'OCR GCSE English Literature: An Inspector Calls',
+      'OCR GCSE English Literature: Animal Farm',
+      'OCR GCSE English Literature: Anita and Me',
+      'OCR GCSE English Literature: DNA',
+      'OCR GCSE English Literature: Leave Taking',
+      'OCR GCSE English Literature: Never Let Me Go',
+    ]);
+  });
+
+  it('keeps AQA GCSE English Language’s custom papers to its real question marks', () => {
+    const course = courses.find((c) => c.spec_name === 'AQA GCSE English Language')!;
+    const real = REAL_PAPERS['AQA GCSE English Language'].map((p) => p.blocks.flatMap((b) => b.questions ?? []));
+    expect(AQA_ENGLISH_LANGUAGE_PAPERS.map((t) => fixedMarkScheme(course, [t.id]))).toEqual(real);
   });
 });

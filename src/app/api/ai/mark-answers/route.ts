@@ -5,7 +5,7 @@ import { getSessionUser } from '@/lib/sessionUser';
 import { createAdminClient, tryCreateAdminClient } from '@/lib/supabase-admin';
 import { getSavedSpecLabel } from '@/lib/ai/subjectConfig';
 import { loadMock, MockError, updateMock, type StoredMock, type Run } from '@/lib/mocks/server';
-import { uuid } from '@/lib/mocks/model';
+import { MAX_QUESTIONS as MOCK_MAX_QUESTIONS, uuid } from '@/lib/mocks/model';
 import { recordMarkingEvidence } from '@/lib/mastery/fromMarking';
 import { awardXp } from '@/lib/gamification/award';
 import { loadOwnedPaper } from '@/lib/papers/loadPaper';
@@ -128,9 +128,14 @@ type AssignmentJoinRow = {
 // Question types whose marks are computed by code, never by the model.
 const DETERMINISTIC_QUESTION_TYPES = new Set(['mcq', 'plot', 'diagram']);
 
-const MAX_QUESTIONS = 20;
+// A mock paper's limit, the largest set anything here marks.
+const MAX_QUESTIONS = MOCK_MAX_QUESTIONS;
 const MAX_MARK_VALUE = 40;
-// A full attempt can have up to MAX_QUESTIONS (20) questions, each needing a feedback/
+// Long enough for an English essay of about 2,000 words.
+const MAX_ANSWER_CHARS = 12000;
+// Every text of an English paper: its extracts, poems and unseen sources together.
+const MAX_SOURCE_CHARS = 30000;
+// A full attempt can have up to MAX_QUESTIONS questions, each needing a feedback/
 // strengths/improvements/weaknessTags/exemplarAnswer entry -- 2000 was tuned for a single
 // question and was silently truncating (finish_reason: "length") on realistic multi-question
 // attempts, especially with reasoning models that also spend part of this budget on
@@ -337,7 +342,7 @@ const normalizePayload = (raw: MarkAnswersPayload) => {
   const questions = pairs.map((pair) => pair.question);
   // Typed answers arrive as editor HTML; the marker reads markdown + LaTeX, and safe() would
   // strip the maths nodes outright.
-  const answers = pairs.map((pair) => txt(safe(answerToText(String(pair.answer || ''))), 5000));
+  const answers = pairs.map((pair) => txt(safe(answerToText(String(pair.answer || ''))), MAX_ANSWER_CHARS));
 
   return {
     topic: txt(raw.topic || '', 200),
@@ -345,7 +350,7 @@ const normalizePayload = (raw: MarkAnswersPayload) => {
     examBoard: normalizeBoard(raw.examBoard),
     examType: normalizeExamType(raw.examType),
     specification: txt(raw.specification || '', 280),
-    sourceMaterial: txt(raw.sourceMaterial || '', 12000),
+    sourceMaterial: txt(raw.sourceMaterial || '', MAX_SOURCE_CHARS),
     questions,
     answers,
   };

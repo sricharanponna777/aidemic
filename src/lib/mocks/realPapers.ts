@@ -27,6 +27,26 @@ export type RealChoice = {
   count: number;
   options: string[];
 };
+/**
+ * What a real English paper prints for a block, for the mock to print in its place.
+ * - `extract`: a passage from the block's set text, cut from the bundled public-domain
+ *   text (src/lib/setTexts). A set text still in copyright is named, not printed.
+ * - `anthology-poem`: a named poem from the block's anthology cluster (`count` of them, one per
+ *   alternative), printed when it is public domain (src/lib/setTexts/anthologies.ts).
+ * - `unseen`: texts written for the paper; `brief` says what the real paper prints.
+ */
+export type RealGiven =
+  | { kind: 'extract'; lines?: [number, number]; words?: [number, number] }
+  | { kind: 'anthology-poem'; count?: number }
+  | { kind: 'unseen'; brief: string };
+
+/**
+ * One question of an English block, as the real paper sets it: `ask` is the question's
+ * form for the generator, and `choice` the number of alternatives the student picks one
+ * from ("one essay question from a choice of two").
+ */
+export type RealTask = { ask: string; choice?: number };
+
 export type RealBlock = {
   label?: string;
   marks: number;
@@ -34,6 +54,12 @@ export type RealBlock = {
   /** One option set, or several sat in the same section (OCR A-Level Geography's global systems and governance). */
   choose?: RealChoice | RealChoice[];
   questions?: number[];
+  /** English papers: what the paper prints for this block, in order. */
+  given?: RealGiven[];
+  /** English papers: one per entry of `questions`. A paper with tasks is generated a block at a time, texts first. */
+  tasks?: RealTask[];
+  /** English papers: this block is set on the texts of the block before it (AQA English Language's writing task, on its sources' theme), so it is written after that one. */
+  follows?: boolean;
 };
 
 /** A block's option sets, however many it has. */
@@ -135,13 +161,96 @@ const CHEMISTRY_2 = [
 const PHYSICS_1 = ['Energy', 'Electricity', 'Particle model of matter', 'Atomic structure and radiation'];
 const PRACTICALS = 'Required practical skills';
 
+/** Every English task's reminder: the mock's texts carry no line numbers. */
+const NO_LINES = 'Refer to parts of a text by paragraph or stanza, never by line number.';
+const task = (ask: string, choice?: number): RealTask => (choice ? { ask, choice } : { ask });
+
+/** "Write about: ...", the bullets AQA GCSE English Literature prints under its extract questions. */
+const AQA_LIT_EXTRACT = (writer: string, whole: string) =>
+  task(
+    `Name the act and scene or chapter the extract comes from, and set it in one sentence ("At this point in the ${whole} ..."). ` +
+      `Then: "Starting with this extract, how does ${writer} present [a character, relationship or theme]? Write about: ` +
+      `how ${writer} presents [it] in this extract; how ${writer} presents [it] in the ${whole} as a whole."`
+  );
+
 const AQA_ENGLISH_LANGUAGE = [
-  paper('Paper 1', 80, 105, ['Paper 1 · Fiction and creative writing'], {
-    title: 'Explorations in creative reading and writing',
-  }),
-  paper('Paper 2', 80, 105, ['Paper 2 · Viewpoints and perspectives'], {
-    title: "Writers' viewpoints and perspectives",
-  }),
+  paper(
+    'Paper 1',
+    80,
+    105,
+    [
+      {
+        label: 'Section A · Reading',
+        marks: 40,
+        topics: ['Paper 1 · Fiction and creative writing'],
+        questions: [4, 8, 8, 20],
+        given: [
+          {
+            kind: 'unseen',
+            brief:
+              'Source A: one literature fiction extract of 650-750 words, the opening or a key moment of a 20th- or 21st-century novel or short story, written for this paper in polished literary prose. Give it an invented title, author and date line ("This extract is from the opening of a novel by ..., written in 1952."), as the real insert does.',
+          },
+        ],
+        tasks: [
+          task(`Q1: "Read again the first part of the source, [the first paragraph or two]. List four things from this part of the source about [a person, place or thing]." 4 marks, one per valid point. ${NO_LINES}`),
+          task('Q2: "Look in detail at [a named paragraph] of the source. How does the writer use language to describe [it]? You could include the writer’s choice of: words and phrases; language features and techniques; sentence forms."'),
+          task('Q3: "You now need to think about the whole of the source. This text is from [the opening of a novel]. How has the writer structured the text to interest you as a reader? You could write about: what the writer focuses your attention on at the beginning of the source; how and why the writer changes this focus as the source develops; any other structural features that interest you."'),
+          task('Q4: "Focus this part of your answer on the second half of the source. A student said, ‘[a two-part statement about the extract]’. To what extent do you agree? In your response, you could: consider your own impressions of [the character or place]; evaluate how the writer [creates this]; support your response with references to the text."'),
+        ],
+      },
+      {
+        label: 'Section B · Writing',
+        marks: 40,
+        follows: true,
+        topics: ['Paper 1 · Fiction and creative writing'],
+        questions: [40],
+        tasks: [
+          task(
+            'Q5: set a writing scenario linked to Source A\'s theme ("You are going to enter a creative writing competition. Your entry will be judged by a panel of people of your own age."), then offer the choice the real paper offers: "Either: Write a description of [a scene] as suggested by [a scene the question describes in words, standing in for the paper’s photograph]. Or: Write [a story / the opening part of a story] about [a prompt]. (24 marks for content and organisation, 16 marks for technical accuracy)"',
+            2
+          ),
+        ],
+      },
+    ],
+    { title: 'Explorations in creative reading and writing' }
+  ),
+  paper(
+    'Paper 2',
+    80,
+    105,
+    [
+      {
+        label: 'Section A · Reading',
+        marks: 40,
+        topics: ['Paper 2 · Viewpoints and perspectives'],
+        questions: [4, 8, 12, 16],
+        given: [
+          {
+            kind: 'unseen',
+            brief:
+              'Source A and Source B: two linked non-fiction or literary non-fiction texts on the same topic from different times, written for this paper, 450-650 words each. One is from the 20th or 21st century (journalism, travel writing, memoir, an article), the other from the 19th century (a letter, diary, report or essay, in that period’s style). They show different perspectives. Give each an invented writer and a one-line introduction, as the real insert does.',
+          },
+        ],
+        tasks: [
+          task(`Q1: "Read again the first part of Source A, [the first paragraph or two]. Choose four statements below which are true." List eight statements A to H about that part, exactly four of them true. The student writes the letters of the four true statements; one mark each. ${NO_LINES}`),
+          task('Q2: "You need to refer to Source A and Source B for this question. Use details from both sources. Write a summary of the differences between [two people, places or experiences]."'),
+          task('Q3: "You now need to refer only to [Source A or Source B, a named part of it]. How does the writer use language to [describe or convey something]?"'),
+          task('Q4: "For this question, you need to refer to the whole of Source A, together with the whole of Source B. Compare how the writers convey their different [attitudes to / perspectives on] [the topic]. In your answer, you could: compare their different [attitudes]; compare the methods the writers use to convey their [attitudes]; support your response with references to both texts."'),
+        ],
+      },
+      {
+        label: 'Section B · Writing',
+        marks: 40,
+        follows: true,
+        topics: ['Paper 2 · Viewpoints and perspectives'],
+        questions: [40],
+        tasks: [
+          task('Q5: "‘[A provocative statement on the topic of Section A’s sources]’ Write [an article for a broadsheet newspaper / a letter / the text of a speech / an essay] in which you [explain / argue / persuade the reader of] your point of view on this statement. (24 marks for content and organisation, 16 marks for technical accuracy)"'),
+        ],
+      },
+    ],
+    { title: "Writers' viewpoints and perspectives" }
+  ),
 ];
 const AQA_ENGLISH_LITERATURE = [
   paper(
@@ -167,6 +276,8 @@ const AQA_ENGLISH_LITERATURE = [
         },
         // 30 marks plus 4 for spelling, punctuation and grammar.
         questions: [34],
+        given: [{ kind: 'extract', lines: [20, 40] }],
+        tasks: [AQA_LIT_EXTRACT('Shakespeare', 'play')],
       },
       {
         label: 'Section B · The 19th-century novel',
@@ -186,6 +297,8 @@ const AQA_ENGLISH_LITERATURE = [
           ],
         },
         questions: [30],
+        given: [{ kind: 'extract', words: [280, 480] }],
+        tasks: [AQA_LIT_EXTRACT('[the novelist, by surname]', 'novel')],
       },
     ],
     { title: 'Shakespeare and the 19th-century novel' }
@@ -220,6 +333,12 @@ const AQA_ENGLISH_LITERATURE = [
           ],
         },
         questions: [34],
+        tasks: [
+          task(
+            'One essay from a choice of two on the student’s text, with no extract: "How does [the writer] present [a character, relationship or theme] in [the text]? Write about: [what the character says and does / the ideas the text explores]; how [the writer] presents [it] by the ways [he or she] writes." 30 marks plus 4 for spelling, punctuation and grammar. The text is still in copyright: do not quote it.',
+            2
+          ),
+        ],
       },
       {
         label: 'Section B · Poetry',
@@ -231,8 +350,26 @@ const AQA_ENGLISH_LITERATURE = [
           options: ['Love and Relationships poetry', 'Power and Conflict poetry', 'Worlds and Lives poetry'],
         },
         questions: [30],
+        given: [{ kind: 'anthology-poem' }],
+        tasks: [task('"Compare how poets present [a theme] in ‘[the named poem]’ and in one other poem from ‘[the cluster]’."')],
       },
-      { label: 'Section C · Unseen poetry', marks: 32, topics: ['Unseen poetry'], questions: [24, 8] },
+      {
+        label: 'Section C · Unseen poetry',
+        marks: 32,
+        topics: ['Unseen poetry'],
+        questions: [24, 8],
+        given: [
+          {
+            kind: 'unseen',
+            brief:
+              'Two short unseen poems on one shared theme, written for this paper by two different invented poets, 12-28 lines each, with different speakers and forms. Title each and give its poet.',
+          },
+        ],
+        tasks: [
+          task('27.1: "In ‘[the first poem]’, how does the poet present [the speaker’s feelings about the theme]?"'),
+          task('27.2: "In both ‘[the first poem]’ and ‘[the second poem]’ the speakers describe [the theme]. What are the similarities and/or differences between the methods the poets use to present these feelings?"'),
+        ],
+      },
     ],
     { title: 'Modern texts and poetry' }
   ),
@@ -625,12 +762,37 @@ export const REAL_PAPERS: Record<string, RealPaper[]> = {
           marks: 70,
           topics: ['Language levels', 'Meanings and representations'],
           questions: [25, 25, 20],
+          given: [
+            {
+              kind: 'unseen',
+              brief:
+                'Text A and Text B: two texts linked by topic or theme, written for this paper, 350-550 words each. Text A is contemporary (an article, web page, advert, leaflet or transcript of speech); Text B is older (19th or early 20th century, in that period’s style). Give each a one-line description of its source, audience and date, as the real insert does. A transcript uses (.) for a micro-pause and (2) for a pause in seconds.',
+            },
+          ],
+          tasks: [
+            task('Q1: "Analyse how Text A uses language to create meanings and representations."'),
+            task('Q2: "Analyse how Text B uses language to create meanings and representations."'),
+            task('Q3: "Explore the similarities and differences in the ways that Text A and Text B use language."'),
+          ],
         },
         {
           label: "Section B · Children's language development",
           marks: 30,
           topics: ['Child language development'],
           questions: [30],
+          given: [
+            {
+              kind: 'unseen',
+              brief:
+                'Data for Question 4 and Data for Question 5, written for this paper. Each is child language data with a line of context (the child’s age, who else is present, what is happening): one a transcript of a child aged 1-5 talking with a caregiver, with a transcription key; the other spoken, written or multimodal data from a child aged 4-11, such as a piece of a child’s writing with the child’s spelling kept.',
+            },
+          ],
+          tasks: [
+            task(
+              'Question 4 or Question 5, one from a choice of two, each on its own data: "[A claim about how children acquire language, e.g. ‘Children learn language by imitating the adults around them.’] Referring to the data for this question and to relevant ideas from language study, evaluate this idea."',
+              2
+            ),
+          ],
         },
       ],
       { title: 'Language, the individual and society' }
@@ -645,8 +807,30 @@ export const REAL_PAPERS: Record<string, RealPaper[]> = {
           marks: 30,
           topics: ['Language diversity', 'Language change'],
           questions: [30],
+          tasks: [
+            task(
+              'Question 1 or Question 2, one from a choice of two, no data: Question 1 an evaluative essay on language diversity, Question 2 on language change. Each: "[A claim, e.g. ‘The way people speak is determined by their social group.’] Refer to relevant ideas from language study and your own examples, and evaluate this view."',
+              2
+            ),
+          ],
         },
-        { label: 'Section B · Language discourses', marks: 70, topics: ['Language discourses'], questions: [40, 30] },
+        {
+          label: 'Section B · Language discourses',
+          marks: 70,
+          topics: ['Language discourses'],
+          questions: [40, 30],
+          given: [
+            {
+              kind: 'unseen',
+              brief:
+                'Text A and Text B: two texts about one language issue linked to diversity and change (e.g. accents in schools, text speak, ‘correct’ English), written for this paper, 400-600 words each, taking different views. For example a newspaper opinion column and an online article or blog with readers’ comments. Give each a one-line description of its source.',
+            },
+          ],
+          tasks: [
+            task('Q3: "Analyse how language is used in Text A and Text B to present views about [the issue]. In your answer you should: examine any similarities and differences you find between the two texts; explore how effectively the texts present their views."'),
+            task('Q4: "Write an opinion article about [the issue] in which you assess the ideas and issues raised in Text A and Text B and argue your own views."'),
+          ],
+        },
       ],
       { title: 'Language diversity and change' }
     ),
@@ -871,8 +1055,25 @@ export const REAL_PAPERS: Record<string, RealPaper[]> = {
             "The Winter's Tale",
           ]),
           questions: [25],
+          given: [{ kind: 'extract', lines: [30, 45] }],
+          tasks: [
+            task('Name the act and scene the extract comes from. Then: "Explore the significance of [an aspect of love] in this extract in relation to the play as a whole. In your answer you need to analyse closely Shakespeare’s authorial methods and make relevant reference to other parts of the play." Closed book.'),
+          ],
         },
-        { label: 'Section B · Unseen poetry', marks: 25, topics: ['Unseen poetry'], questions: [25] },
+        {
+          label: 'Section B · Unseen poetry',
+          marks: 25,
+          topics: ['Unseen poetry'],
+          questions: [25],
+          given: [
+            {
+              kind: 'unseen',
+              brief:
+                'Two unseen poems about love, written for this paper by two different invented poets, 14-30 lines each: one in a pre-1900 style and one modern. Title each and give its poet and an invented date.',
+            },
+          ],
+          tasks: [task('"Compare the methods the poets use to present ideas about [an aspect of love] in these two poems."')],
+        },
         {
           label: 'Section C · Comparing prose and poetry',
           marks: 25,
@@ -896,6 +1097,9 @@ export const REAL_PAPERS: Record<string, RealPaper[]> = {
             ]),
           ],
           questions: [25],
+          tasks: [
+            task('One essay, no extract, open book: "Compare how the writers of two texts you have studied present [an aspect of love]. You must write about one prose text and at least two poems." Students have clean copies of their texts.'),
+          ],
         },
       ],
       { title: 'Love through the ages' }
@@ -924,8 +1128,26 @@ export const REAL_PAPERS: Record<string, RealPaper[]> = {
             'Skirrid Hill',
           ]),
           questions: [25],
+          tasks: [
+            task('One essay on the student’s core set text, open book: "[A critical view of the text, e.g. ‘The novel presents war as ...’] Explore the significance of [the aspect] in [the text]. You must relate your discussion to relevant contextual factors."'),
+          ],
         },
-        { label: 'Section B · Unseen prose', marks: 25, topics: ['Unseen prose'], questions: [25] },
+        {
+          label: 'Section B · Unseen prose',
+          marks: 25,
+          topics: ['Unseen prose'],
+          questions: [25],
+          given: [
+            {
+              kind: 'unseen',
+              brief:
+                'One unseen prose extract of 500-700 words, written for this paper, from an invented novel, memoir or report set in the period of the student’s option: the First World War and its aftermath if their core text is Regeneration, Birdsong, Oh! What a Lovely War, Journey’s End, Up the Line to Death or Scars Upon My Heart; otherwise modern times, 1945 to the present. Introduce it in one line with an invented author and date.',
+            },
+          ],
+          tasks: [
+            task('"Explore the significance of this extract in presenting [an aspect of the period, e.g. the effects of war on those at home]. Remember to include in your answer relevant comment on the ways the author has shaped meanings."'),
+          ],
+        },
         {
           label: 'Section C · Comparing two texts',
           marks: 25,
@@ -964,6 +1186,9 @@ export const REAL_PAPERS: Record<string, RealPaper[]> = {
             'Ariel',
           ]),
           questions: [25],
+          tasks: [
+            task('One essay linking the student’s two comparative texts, open book: "[A critical view of the option’s theme] Compare the significance of [the theme] in two texts you have studied. You must write about one prose text and one poetry text, at least one of which must be pre-1900" — keep to the option’s own rule: one prose text and one drama or poetry text.'),
+          ],
         },
       ],
       { title: 'Texts in shared contexts' }
@@ -981,6 +1206,11 @@ export const REAL_PAPERS: Record<string, RealPaper[]> = {
           choose: choose('shakespeare', 'Shakespeare play', 1, ['Othello', 'King Lear', 'The Taming of the Shrew', 'Twelfth Night']),
           // A passage-based question, then an essay on the whole play.
           questions: [25, 25],
+          given: [{ kind: 'extract', lines: [30, 45] }],
+          tasks: [
+            task('Section A, on the extract: name the act and scene, then: "Explore the significance of [an aspect of tragedy or comedy] in this extract. Remember to include in your answer relevant detailed analysis of the ways that Shakespeare has shaped meanings." Closed book.'),
+            task('Section B, an essay on the whole play, no extract: "‘[A critical view of the play]’ To what extent do you agree with this view? Remember to include in your answer relevant detailed exploration of Shakespeare’s dramatic methods."'),
+          ],
         },
         {
           label: 'Section C · Two further texts',
@@ -1000,6 +1230,9 @@ export const REAL_PAPERS: Record<string, RealPaper[]> = {
             'Comedy poetry anthology',
           ]),
           questions: [25],
+          tasks: [
+            task('Section C, an essay linking two texts, no extract: "‘[A view of tragedy or comedy]’ Explore the significance of [the aspect] in two other texts you have studied. Remember to include in your answer relevant detailed exploration of the authors’ dramatic and/or literary methods." One text must be pre-1900.'),
+          ],
         },
       ],
       { title: 'Literary genres' }
@@ -1009,7 +1242,22 @@ export const REAL_PAPERS: Record<string, RealPaper[]> = {
       75,
       150,
       [
-        { label: 'Section A · Unseen passage', marks: 25, topics: ['Unseen passage'], questions: [25] },
+        {
+          label: 'Section A · Unseen passage',
+          marks: 25,
+          topics: ['Unseen passage'],
+          questions: [25],
+          given: [
+            {
+              kind: 'unseen',
+              brief:
+                'One unseen passage of 600-800 words, written for this paper, in the genre of the student’s option: crime writing if their set texts are crime texts (When Will There Be Good News?, The Murder of Roger Ackroyd, The Rime of the Ancient Mariner, the crime poems, Oliver Twist, Brighton Rock, Atonement, Hamlet), otherwise political and social protest writing. Introduce it in one line with an invented author and date.',
+            },
+          ],
+          tasks: [
+            task('"Explore the significance of the elements of [crime | political and social protest] writing in this extract. Remember to include in your answer relevant analysis of the ways that the author has shaped meanings."'),
+          ],
+        },
         {
           label: 'Sections B and C · Set texts',
           marks: 50,
@@ -1035,6 +1283,10 @@ export const REAL_PAPERS: Record<string, RealPaper[]> = {
           ]),
           // An essay on one set text, then an essay connecting the other two.
           questions: [25, 25],
+          tasks: [
+            task('Section B, an essay on one of the student’s set texts, open book: "‘[A critical view of the text’s crime or protest elements]’ To what extent do you agree with this view? Remember to include in your answer relevant detailed exploration of the author’s methods." Name no text: one question is set on each set text, so write it to fit whichever text the student chose.'),
+            task('Section C, an essay connecting two other texts, one of them poetry: "[A view of the genre, e.g. ‘Crime writing is more concerned with order than justice.’] Explore the significance of [the aspect] in two texts you have studied. You must write about one poetry and one prose text, at least one of which must be pre-1900."'),
+          ],
         },
       ],
       { title: 'Texts and genres' }
@@ -1328,21 +1580,47 @@ function edexcelPapers(): Record<string, RealPaper[]> {
           {
             label: 'Section A · Shakespeare',
             marks: 40,
-            choose: choose('shakespeare', 'Shakespeare play', 1, ['Macbeth', 'Romeo and Juliet', 'The Merchant of Venice']),
+            choose: choose('shakespeare', 'Shakespeare play', 1, [
+              'Macbeth',
+              'The Tempest',
+              'Romeo and Juliet',
+              'Much Ado About Nothing',
+              'Twelfth Night',
+              'The Merchant of Venice',
+            ]),
             // An extract question, then an essay on the whole play.
             questions: [20, 20],
+            given: [{ kind: 'extract', lines: [25, 35] }],
+            tasks: [
+              task('(a) Name the act and scene the extract comes from. Then: "Explore how Shakespeare presents [a character or relationship] in this extract. Refer closely to the extract in your answer."'),
+              task('(b) "In this extract, [a theme] is shown. Explain the importance of [the theme] elsewhere in the play. In your answer, you must consider: [where it is shown]; [why it is important]." No extract: the whole play, from memory.'),
+            ],
           },
           {
             label: 'Section B · Post-1914 literature',
             marks: 40,
             choose: choose('post-1914', 'Post-1914 play or novel', 1, [
               'An Inspector Calls',
+              "Hobson's Choice",
               'Blood Brothers',
               "Journey's End",
               'Animal Farm',
+              'Lord of the Flies',
+              'Anita and Me',
+              'The Woman in Black',
+              'The Empress',
+              'Refugee Boy',
+              'Coram Boy',
+              "Boys Don't Cry",
             ]),
             // 32 marks plus 8 for spelling, punctuation and grammar.
             questions: [40],
+            tasks: [
+              task(
+                'One essay from a choice of two on the student’s text, each opening with a moment from the text and then: "Explore how [the writer] presents [a character or theme] in [the text]. You must refer to the context of the [play or novel] in your answer." 32 marks plus 8 for spelling, punctuation and grammar. The texts are in copyright: describe the moment, do not quote it.',
+                2
+              ),
+            ],
           },
         ],
         { title: 'Shakespeare and Post-1914 Literature' }
@@ -1356,24 +1634,52 @@ function edexcelPapers(): Record<string, RealPaper[]> {
             label: 'Section A · 19th-century novel',
             marks: 40,
             choose: choose('novel', '19th-century novel', 1, [
-              'A Christmas Carol',
-              'Dr Jekyll and Mr Hyde',
-              'Frankenstein',
-              'Pride and Prejudice',
+              'Jane Eyre',
               'Great Expectations',
+              'Dr Jekyll and Mr Hyde',
+              'A Christmas Carol',
+              'Pride and Prejudice',
+              'Silas Marner',
+              'Frankenstein',
             ]),
             questions: [20, 20],
+            given: [{ kind: 'extract', words: [330, 450] }],
+            tasks: [
+              task('(a) Name the chapter the extract comes from. Then: "Explore how [the novelist] presents [a character or setting] in this extract. Refer closely to the extract in your answer."'),
+              task('(b) "In this extract, [a theme] is shown. Explain the importance of [the theme] elsewhere in the novel. In your answer, you must consider: [where it is shown]; [why it is important]. You should refer to the context of the novel in your answer."'),
+            ],
           },
           {
             label: 'Section B · Poetry anthology',
             marks: 20,
             choose: choose('anthology', 'Anthology collection', 1, [
-              'Conflict poetry anthology',
               'Relationships poetry anthology',
+              'Conflict poetry anthology',
+              'Time and Place poetry anthology',
+              'Belonging poetry anthology',
             ]),
             questions: [20],
+            given: [{ kind: 'anthology-poem' }],
+            tasks: [
+              task('"Re-read ‘[the named poem]’. Choose one other poem from the [collection] anthology. Compare how [a theme] is presented in the two poems. In your answer, you should consider the: poets’ use of language, form and structure; influence of the contexts in which the poems were written."'),
+            ],
           },
-          { label: 'Section C · Unseen poetry', marks: 20, topics: ['Unseen poetry'], questions: [20] },
+          {
+            label: 'Section C · Unseen poetry',
+            marks: 20,
+            topics: ['Unseen poetry'],
+            questions: [20],
+            given: [
+              {
+                kind: 'unseen',
+                brief:
+                  'Two unseen contemporary poems on one shared theme, written for this paper by two different invented poets, 12-28 lines each. Title each and give its poet.',
+              },
+            ],
+            tasks: [
+              task('"Compare the ways the writers present [the theme] in ‘[the first poem]’ and ‘[the second poem]’. In your answer, you should compare: the ideas in the poems; the poets’ use of language, form and structure. Use evidence from both poems to support your comparison."'),
+            ],
+          },
         ],
         { title: '19th-century Novel and Poetry since 1789' }
       ),
@@ -1514,12 +1820,18 @@ function edexcelPapers(): Record<string, RealPaper[]> {
             marks: 35,
             choose: choose('shakespeare', 'Shakespeare play', 1, ['Othello', 'Hamlet']),
             questions: [35],
+            tasks: [
+              task('One essay from a choice of two, open book: "Explore the ways in which Shakespeare presents [a character, relationship or theme] in [the play]. In your answer, you must consider relevant contextual factors and ideas from your critical reading." No extract.', 2),
+            ],
           },
           {
             label: 'Section B · Other drama',
             marks: 25,
             choose: choose('drama', 'Other drama', 1, ['A Streetcar Named Desire']),
             questions: [25],
+            tasks: [
+              task('One essay from a choice of two, open book: "Explore the ways in which [the playwright] presents [a theme] in [the play]. In your answer, you must consider relevant contextual factors." No extract.', 2),
+            ],
           },
         ],
         { title: 'Drama' }
@@ -1539,6 +1851,9 @@ function edexcelPapers(): Record<string, RealPaper[]> {
             ]),
             // One comparative essay on both texts.
             questions: [40],
+            tasks: [
+              task('One comparative essay from a choice of two on the student’s two prose texts, open book: "Compare the ways in which the writers of your two chosen texts present [an aspect of the theme]. You must relate your discussion to relevant contextual factors."', 2),
+            ],
           },
         ],
         { title: 'Prose' }
@@ -1548,8 +1863,32 @@ function edexcelPapers(): Record<string, RealPaper[]> {
         60,
         135,
         [
-          { label: 'Section A · Post-2000 poetry', marks: 30, topics: ['Poems of the Decade'], questions: [30] },
-          { label: 'Section B · Specified poetry', marks: 30, topics: ['Selected poetry'], questions: [30] },
+          {
+            label: 'Section A · Post-2000 poetry',
+            marks: 30,
+            topics: ['Poems of the Decade'],
+            questions: [30],
+            given: [
+              {
+                kind: 'unseen',
+                brief:
+                  'One unseen modern poem, as if written after 2000, written for this paper by an invented poet, 16-32 lines, on a theme it shares with Poems of the Decade (memory, identity, loss, place, family). Title it and give its poet and an invented date.',
+              },
+              { kind: 'anthology-poem', count: 2 },
+            ],
+            tasks: [
+              task('One question from a choice of two, each naming a different Poems of the Decade poem: "Compare the ways in which [a theme] is presented in ‘[the unseen poem]’ and ‘[the named poem]’ from Poems of the Decade." The anthology is open book: name the poem, do not print or quote it.', 2),
+            ],
+          },
+          {
+            label: 'Section B · Specified poetry',
+            marks: 30,
+            topics: ['Selected poetry'],
+            questions: [30],
+            tasks: [
+              task('One essay from a choice of two on the student’s studied poet or literary period (the student may have studied any of the specification’s options, so name none): "Explore the ways in which [a theme] is presented in at least two poems you have studied. You must relate your discussion to relevant contextual factors." Open book.', 2),
+            ],
+          },
         ],
         { title: 'Poetry' }
       ),
@@ -1753,23 +2092,45 @@ function ocrPapers(): Record<string, RealPaper[]> {
             label: 'Section A · Modern prose or drama',
             marks: 40,
             choose: choose('modern', 'Modern prose or drama text', 1, [
-              'An Inspector Calls',
-              "Journey's End",
               'Anita and Me',
               'Never Let Me Go',
+              'Animal Farm',
+              'An Inspector Calls',
+              'DNA',
+              'Leave Taking',
             ]),
-            questions: [40],
+            // One question in two parts. The specification gives the parts no marks; 20 each
+            // is the split on OCR's past papers, not confirmed from the specification.
+            questions: [20, 20],
+            given: [
+              { kind: 'extract' },
+              {
+                kind: 'unseen',
+                brief:
+                  'One unseen modern extract of 400-550 words in the same genre as the student’s set text (a play script for a play, prose for a novel), written for this paper, linked by theme to a moment in the set text. Introduce it in one line with an invented title, author and date.',
+              },
+            ],
+            tasks: [
+              task('(a) "Compare how [a theme or relationship] is presented in [the moment of the set text] and in [the unseen extract]."'),
+              task('(b) "Explore another moment in [the set text] which presents [the same theme]. Refer to language, form and structure, and to context." From memory: closed text.'),
+            ],
           },
           {
             label: 'Section B · 19th-century prose',
             marks: 40,
             choose: choose('novel', '19th-century novel', 1, [
-              'A Christmas Carol',
-              'Dr Jekyll and Mr Hyde',
-              'Pride and Prejudice',
               'Great Expectations',
+              'Pride and Prejudice',
+              'The War of the Worlds',
+              'Dr Jekyll and Mr Hyde',
+              'Jane Eyre',
+              'A Christmas Carol',
             ]),
             questions: [40],
+            given: [{ kind: 'extract', words: [330, 480] }],
+            tasks: [
+              task('One question from a choice of two, as OCR sets it: "Either: [the extract-based question] Explore how [the novelist] presents [a character or theme] in this extract. Refer closely to language and features of form and structure. You should make links to the whole novel. Or: [the discursive question, no extract] Explore [a theme] in [the novel]. Refer to the whole novel and to context." Name the chapter the extract comes from.', 2),
+            ],
           },
         ],
         { title: 'Exploring modern and literary heritage texts' }
@@ -1783,15 +2144,40 @@ function ocrPapers(): Record<string, RealPaper[]> {
             label: 'Section A · Poetry across time',
             marks: 40,
             topics: ['Unseen poetry'],
-            choose: choose('cluster', 'Poetry cluster', 1, ['Conflict poetry anthology', 'Love and Relationships poetry']),
+            choose: choose('cluster', 'Poetry cluster', 1, [
+              'Love and Relationships poetry',
+              'Conflict poetry anthology',
+              'Youth and Age poetry anthology',
+            ]),
             // Comparing an anthology poem with an unseen one, then another anthology poem.
             questions: [20, 20],
+            given: [
+              { kind: 'anthology-poem' },
+              {
+                kind: 'unseen',
+                brief:
+                  'One unseen poem, written for this paper by an invented poet, 12-28 lines, linked by theme to the named anthology poem. Title it and give its poet and an invented date.',
+              },
+            ],
+            tasks: [
+              task('(a) "Compare how [a theme] is presented in ‘[the named anthology poem]’ and ‘[the unseen poem]’. In your answer you should compare: the ideas in the poems; the poets’ use of language, form and structure; any relevant contexts."'),
+              task('(b) "Explore in detail one other poem from your anthology cluster which also presents [the theme]. Refer to the poet’s use of language, form and structure." Closed text: from memory.'),
+            ],
           },
           {
             label: 'Section B · Shakespeare',
             marks: 40,
-            choose: choose('shakespeare', 'Shakespeare play', 1, ['Macbeth', 'Romeo and Juliet', 'The Tempest']),
+            choose: choose('shakespeare', 'Shakespeare play', 1, [
+              'Romeo and Juliet',
+              'The Merchant of Venice',
+              'Macbeth',
+              'Much Ado About Nothing',
+            ]),
             questions: [40],
+            given: [{ kind: 'extract', lines: [25, 40] }],
+            tasks: [
+              task('One question from a choice of two, as OCR sets it: "Either: [the extract-based question] Explore how Shakespeare presents [a character or theme] in this extract. Refer closely to language and features of form and structure. You should make links to the whole play. Or: [the discursive question, no extract] Explore [a theme] in [the play]. Refer to the whole play and to context." Name the act and scene the extract comes from.', 2),
+            ],
           },
         ],
         { title: 'Exploring poetry and Shakespeare' }
@@ -2078,6 +2464,11 @@ function ocrPapers(): Record<string, RealPaper[]> {
             ]),
             // Close analysis of an extract, then a proposition about the whole play.
             questions: [15, 15],
+            given: [{ kind: 'extract', lines: [30, 45] }],
+            tasks: [
+              task('(a) Name the act and scene the extract comes from. Then: "Discuss Shakespeare’s presentation of [a character or relationship] in this extract."'),
+              task('(b) "‘[A proposition about the whole play]’ How far do you agree with this view? In your answer you should either explore other parts of the play or develop a comparison with another part of the play." No extract: closed text.'),
+            ],
           },
           {
             label: 'Section 2 · Drama and poetry pre-1900',
@@ -2099,6 +2490,9 @@ function ocrPapers(): Record<string, RealPaper[]> {
               ]),
             ],
             questions: [30],
+            tasks: [
+              task('One question from a choice of six, each a proposition on a theme (e.g. family, power, desire, betrayal): "‘[The proposition]’ In the light of this view, discuss how [the theme] is presented in one drama and one poetry text you have studied." Name no texts: write each to fit any pair the student studied.', 6),
+            ],
           },
         ],
         { title: 'Drama and poetry pre-1900' }
@@ -2118,6 +2512,17 @@ function ocrPapers(): Record<string, RealPaper[]> {
               'The Immigrant Experience',
             ]),
             questions: [30, 30],
+            given: [
+              {
+                kind: 'unseen',
+                brief:
+                  'One unseen prose extract of 500-700 words, written for this paper, from an invented text in the student’s topic area (written in its period and style: an American story of 1880-1940, a Gothic tale, a dystopian novel, writing about women’s lives, or about immigration). Introduce it in one line with an invented author and date.',
+              },
+            ],
+            tasks: [
+              task('Section 1: "Discuss ways in which [the writer] presents [an aspect of the topic area] in this extract. In your answer, explore the author’s use of narrative perspective and literary techniques."'),
+              task('Section 2, one from a choice of three: "‘[A proposition about the topic area]’ In the light of this view, compare ways in which writers explore [the aspect] in two texts you have studied." One text must be one of the topic area’s core texts.', 3),
+            ],
           },
         ],
         { title: 'Comparative and contextual study' }

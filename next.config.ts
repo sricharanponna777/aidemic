@@ -14,6 +14,12 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
+  // The set texts English mocks print extracts from are read from disk at run time
+  // (src/lib/setTexts), which file tracing cannot see, so the route that writes them
+  // ships them explicitly.
+  outputFileTracingIncludes: {
+    "/api/mocks": ["./src/lib/setTexts/texts/**/*"],
+  },
   async headers() {
     return [
       {

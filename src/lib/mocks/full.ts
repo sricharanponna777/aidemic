@@ -1,5 +1,5 @@
 import type { UserSubject } from '@/lib/ai/subjectConfig';
-import { leaves, MAX_QUESTIONS, spreadMarks, union, type Choice, type Paper, type Topic } from './model';
+import { leaves, linkTopics, MAX_QUESTIONS, spreadMarks, union, type Choice, type Paper, type Topic } from './model';
 import { choicesOf, fullMockStatus, realPaperName } from './realPapers';
 
 /**
@@ -134,10 +134,11 @@ export function sameFullPaper(stored: Paper, rebuilt: Paper) {
 
 /**
  * The question plan for one full paper. Each block keeps its real marks: fixed question
- * marks where the paper fixes them, and otherwise its share of the 20-question budget,
- * spread short to long. Within a block, questions visit each topic in turn, and
- * `shuffle` reorders each topic's subtopics so a regenerated paper samples different
- * ones, as a real paper does from one year to the next.
+ * marks where the paper fixes them, and otherwise its share of the MAX_QUESTIONS budget,
+ * never below two marks a question on average, spread short to long. Within a block,
+ * questions visit each topic in turn, a long question may link two of the block's topics
+ * (linkTopics), and `shuffle` reorders each topic's subtopics so a regenerated paper
+ * samples different ones, as a real paper does from one year to the next.
  */
 export function planFullPaper(
   view: FullPaperView,
@@ -172,16 +173,18 @@ export function planFullPaper(
   const openMarks = open.reduce((sum, b) => sum + b.marks, 0);
   const budget = MAX_QUESTIONS - fixedCount;
   return blocks.flatMap(({ block, order }) => {
-    const marks =
-      block.questions ??
-      spreadMarks(
-        block.marks,
-        Math.min(
-          Math.max(1, Math.floor((budget * block.marks) / openMarks)),
-          block.marks,
-          Math.max(order.length, Math.ceil(block.marks / 4))
-        )
-      );
-    return marks.map((m, i) => ({ ...order[i % order.length], marks: m }));
+    if (block.questions) return block.questions.map((m, i) => ({ ...order[i % order.length], marks: m }));
+    const marks = spreadMarks(
+      block.marks,
+      Math.min(
+        Math.max(1, Math.floor((budget * block.marks) / openMarks)),
+        Math.max(1, Math.floor(block.marks / 2)),
+        Math.max(order.length, Math.ceil(block.marks / 4))
+      )
+    );
+    return linkTopics(
+      marks.map((m, i) => ({ ...order[i % order.length], marks: m })),
+      order
+    );
   });
 }

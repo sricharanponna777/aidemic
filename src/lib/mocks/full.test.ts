@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { UserSubject } from '@/lib/ai/subjectConfig';
-import { AQA_ENGLISH_LANGUAGE_PAPERS, fixedMarkScheme, type Topic } from './model';
+import { AQA_ENGLISH_LANGUAGE_PAPERS, fixedMarkScheme, LINK_FROM, MAX_QUESTIONS, type Topic } from './model';
 import { buildFullPaper, buildFullPapers, planFullPaper, resolveFullMock, sameFullPaper, type FullTemplate } from './full';
 
 /** A seeded-looking syllabus: each topic id is its name, with `size` subtopics. */
@@ -136,11 +136,13 @@ describe('full mocks', () => {
     for (const slot of slots) expect(paper.selected).toContain(slot.id);
   });
 
-  it('spreads an open paper over at most 20 questions and every topic, sampling differently when shuffled', () => {
+  it('spreads an open paper over every subtopic, sampling differently when shuffled', () => {
     const t = template(BIOLOGY, biologyTopics);
     const paper = buildFullPaper(t.papers[0], biologyTopics, {})!;
     const slots = planFullPaper(t.papers[0], biologyTopics, paper);
-    expect(slots).toHaveLength(20);
+    // Five topics of six subtopics: one question each, past the old 20-question cap.
+    expect(slots).toHaveLength(30);
+    expect(new Set(slots.map((s) => s.id)).size).toBe(30);
     expect(slots.reduce((sum, s) => sum + s.marks, 0)).toBe(100);
     expect(new Set(slots.map((s) => s.topic))).toEqual(
       new Set(['Cell biology', 'Organisation', 'Infection and response', 'Bioenergetics', 'Required practical skills'])
@@ -148,6 +150,21 @@ describe('full mocks', () => {
     const reversed = planFullPaper(t.papers[0], biologyTopics, paper, (items) => [...items].reverse());
     expect(reversed[0].id).not.toBe(slots[0].id);
     expect(reversed.map((s) => s.marks)).toEqual(slots.map((s) => s.marks));
+  });
+
+  it('links every other long question to a second topic, and never a short one', () => {
+    const t = template(BIOLOGY, biologyTopics);
+    const slots = planFullPaper(t.papers[0], biologyTopics, buildFullPaper(t.papers[0], biologyTopics, {})!);
+    const long = slots.filter((s) => s.marks >= LINK_FROM);
+    expect(long.length).toBeGreaterThan(1);
+    long.forEach((slot, i) => expect(slot.focus.includes('; linked with ')).toBe(i % 2 === 0));
+    for (const slot of slots.filter((s) => s.marks < LINK_FROM)) expect(slot.focus).not.toContain('linked with');
+    // The second topic is a different topic, and the question keeps its first one as its id.
+    for (const slot of long.filter((_, i) => i % 2 === 0)) {
+      const [, other] = slot.focus.split('; linked with ');
+      expect(other.startsWith(slot.topic)).toBe(false);
+      expect(slot.focus.startsWith(slot.topic)).toBe(true);
+    }
   });
 
   it('keeps a sectioned paper’s sections at their real marks', () => {
@@ -172,17 +189,20 @@ describe('full mocks', () => {
       slots.filter((s) => pick(s.topic)).reduce((sum, s) => sum + s.marks, 0);
     expect(marks((topic) => topic === 'Mechanics')).toBe(50);
     expect(marks((topic) => topic !== 'Mechanics')).toBe(50);
-    expect(slots.length).toBeLessThanOrEqual(20);
+    expect(slots.length).toBeLessThanOrEqual(MAX_QUESTIONS);
+    // Never under two marks a question on average.
+    expect(slots.length).toBeLessThanOrEqual(50);
   });
 
-  it('leaves AQA English Language to its fixed formats', () => {
+  it('keeps AQA English Language to its real question formats', () => {
     const english = course('english language', 'AQA GCSE English Language');
     const papers = buildFullPapers(template(english, AQA_ENGLISH_LANGUAGE_PAPERS), AQA_ENGLISH_LANGUAGE_PAPERS, {});
     expect(papers?.map(({ selected, totalMarks, minutes }) => ({ selected, totalMarks, minutes }))).toEqual([
       { selected: ['aqa-1'], totalMarks: 80, minutes: 105 },
       { selected: ['aqa-2'], totalMarks: 80, minutes: 105 },
     ]);
-    expect(fixedMarkScheme(english, papers![0].selected)).toEqual([1, 1, 1, 1, 8, 8, 20, 40]);
+    expect(fixedMarkScheme(english, papers![0].selected)).toEqual([4, 8, 8, 20, 40]);
+    expect(fixedMarkScheme(english, papers![1].selected)).toEqual([4, 8, 12, 16, 40]);
   });
 
   it('notices when a stored paper no longer matches its syllabus', () => {

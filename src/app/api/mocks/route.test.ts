@@ -117,9 +117,9 @@ it('only marks locked answers from the owner, records a single result and restor
   expect((await submit()).status).toBe(409);
   const started = (await (await action('start')).json()) as Mock;
   expect(started.runs[paper.id].questions[0]).not.toHaveProperty('correctOption');
-  for (const change of ['save', 'generate', 'delete']) expect((await action(change)).status).toBe(409);
+  for (const change of ['generate', 'print']) expect((await action(change)).status).toBe(409);
   expect((await action('submit', ['C'])).status).toBe(200);
-  for (const change of ['save', 'generate', 'delete']) expect((await action(change)).status).toBe(409);
+  for (const change of ['generate', 'print']) expect((await action(change)).status).toBe(409);
   const result = await submit();
   expect(result.status).toBe(200);
   expect((await result.json()).report.percentage).toBe(0);
@@ -349,7 +349,7 @@ it('refuses to generate, start or print a paper until the paper before it is mar
 
   for (const action of ['generate', 'start', 'print']) {
     const refused = await post({ action, id: mockId, version: 1, paperId: two.id, runId });
-    expect(refused).toEqual({ status: 409, body: { error: 'Finish Paper 1 to unlock this paper.' } });
+    expect(refused).toEqual({ status: 409, body: { error: 'Please finish Paper 1 to unlock this paper.' } });
   }
   expect(tables.printed_papers ?? []).toEqual([]);
   expect(tables.timed_mocks[0]).toMatchObject({ version: 1, runs: { [two.id]: { state: 'ready' } } });
@@ -432,21 +432,9 @@ it('builds a full mock from the real papers, keeps its papers fixed and refuses 
   ]);
   expect(tables.timed_mocks[0].kind).toBe('full');
 
-  // Only the name of a full mock can change.
-  const renamed = await post({
-    action: 'save',
-    id: mock.id,
-    version: mock.version,
-    title: 'Mock exams',
-    papers: [{ ...mock.papers[0], totalMarks: 10, selected: [] }],
-  });
-  expect(renamed.status).toBe(200);
-  expect(renamed.body.title).toBe('Mock exams');
-  expect(renamed.body.papers).toEqual(mock.papers);
-
   // A subtopic dropped from the syllabus after creation: the paper is no longer the real one.
   (tables.topics[0].subtopics as unknown[]).pop();
-  const stale = await post({ action: 'generate', id: mock.id, version: renamed.body.version, paperId: mock.papers[0].id });
+  const stale = await post({ action: 'generate', id: mock.id, version: mock.version, paperId: mock.papers[0].id });
   expect(stale.status).toBe(409);
   expect(stale.body.error).toMatch(/syllabus has changed/);
 
@@ -458,55 +446,54 @@ it('builds a full mock from the real papers, keeps its papers fixed and refuses 
   expect(unchosen.body.error).toMatch(/missing part of its real papers/);
 });
 
-it('deletes only the chosen, inactive mock at the version the owner confirmed', async () => {
+it('creates a mock only from papers that can be sat, then never edits or deletes it', async () => {
   const owner = crypto.randomUUID();
-  const id = crypto.randomUUID();
-  const row = { id, version: 3, title: 'June', papers: [newPaper(1)], runs: {} };
-  const deleted = vi.fn();
-  let changedDuringDelete = false;
-  f.db.from.mockImplementation((table: string) => {
-    const filters: Record<string, unknown> = {};
-    let deleting = false;
-    const query = {
-      select: () => query,
-      eq: (field: string, value: unknown) => {
-        filters[field] = value;
-        return query;
+  const specId = crypto.randomUUID();
+  const subjectId = crypto.randomUUID();
+  const urban = crypto.randomUUID();
+  const tables: Record<string, Record<string, unknown>[]> = {
+    user_profiles: [{ id: owner, role: 'student' }],
+    student_subjects: [
+      {
+        id: subjectId,
+        user_id: owner,
+        specification_id: specId,
+        specifications: {
+          name: 'AQA GCSE Geography',
+          tier: null,
+          subjects: { name: 'Geography', exam_boards: { name: 'AQA', qualifications: { name: 'GCSE' } } },
+        },
       },
-      delete: () => {
-        deleting = true;
-        return query;
-      },
-      maybeSingle: async () => {
-        if (table === 'user_profiles') return { data: { role: 'student' } };
-        expect(table).toBe('timed_mocks');
-        if (filters.user_id !== owner || filters.id !== id) return { data: null };
-        if (!deleting) return { data: structuredClone(row) };
-        expect(filters).toEqual({ user_id: owner, id, version: 3, in_progress: false });
-        if (changedDuringDelete) return { data: null };
-        deleted(id);
-        return { data: { id } };
-      },
-    };
-    return query;
-  });
-  const remove = (version: number) =>
-    POST(
-      new Request('http://localhost/api/mocks', {
-        method: 'POST',
-        body: JSON.stringify({ action: 'delete', id, version }),
-      })
-    );
-  f.db.auth.getUser.mockResolvedValue({ data: { user: { id: crypto.randomUUID() } } });
-  expect((await remove(3)).status).toBe(404);
+    ],
+    topics: [{ id: urban, specification_id: specId, name: 'Urban issues', order_index: 0, subtopics: [] }],
+  };
   f.db.auth.getUser.mockResolvedValue({ data: { user: { id: owner } } });
-  expect((await remove(2)).status).toBe(409);
-  changedDuringDelete = true;
-  expect((await remove(3)).status).toBe(409);
-  expect(deleted).not.toHaveBeenCalled();
-  changedDuringDelete = false;
-  const response = await remove(3);
-  expect(response.status).toBe(200);
-  expect(await response.json()).toEqual({ id });
-  expect(deleted).toHaveBeenCalledExactlyOnceWith(id);
+  f.db.from.mockImplementation(memoryTables(tables));
+  const post = async (body: object) => {
+    const response = await POST(new Request('http://localhost/api/mocks', { method: 'POST', body: JSON.stringify(body) }));
+    return { status: response.status, body: await response.json() };
+  };
+  const one = { ...newPaper(1), selected: [urban] };
+  const two = newPaper(2);
+
+  // With no way to edit it afterwards, a paper with no syllabus could never be sat.
+  const unset = await post({ action: 'save', student_subject_id: subjectId, title: 'June', papers: [one, two] });
+  expect(unset).toEqual({ status: 400, body: { error: 'Choose the topics for every paper before saving the mock.' } });
+  expect(tables.timed_mocks ?? []).toEqual([]);
+
+  const created = await post({
+    action: 'save',
+    student_subject_id: subjectId,
+    title: 'June',
+    papers: [one, { ...two, selected: [urban] }],
+  });
+  expect(created.status).toBe(200);
+  const mock = created.body as Mock;
+  const stored = structuredClone(tables.timed_mocks);
+
+  const edited = await post({ action: 'save', id: mock.id, version: mock.version, title: 'July', papers: [one] });
+  expect(edited.status).toBe(409);
+  const deleted = await post({ action: 'delete', id: mock.id, version: mock.version });
+  expect(deleted).toEqual({ status: 400, body: { error: 'Unknown action.' } });
+  expect(tables.timed_mocks).toEqual(stored);
 });

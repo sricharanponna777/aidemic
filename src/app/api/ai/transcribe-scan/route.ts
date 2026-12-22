@@ -28,7 +28,8 @@ import type { PaperQuestion, PaperTranscriptEntry } from '@/types';
  * is marked on the mark scheme rather than on their own work.
  */
 
-const MAX_OUTPUT_TOKENS = 4000;
+// A mock paper can carry 60 answers, or an English paper two essays of 1,000 words or more.
+const MAX_OUTPUT_TOKENS = 12000;
 
 const SCHEMA = {
   type: 'object',

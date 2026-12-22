@@ -4,7 +4,8 @@ import type { PaperTranscriptEntry } from '@/types';
 /** Below this the review UI flags the entry rather than letting it slide past. */
 export const LOW_CONFIDENCE = 0.7;
 
-const MAX_ANSWER_CHARS = 4000;
+// A handwritten English essay, about 2,000 words; marking reads the same length.
+const MAX_ANSWER_CHARS = 12000;
 
 /**
  * Coerce a transcript into a dense, in-order entry per question.

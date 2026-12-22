@@ -7,11 +7,16 @@ import { checkAiRateLimit } from '@/lib/ai/rateLimit';
 import { createStageTimer } from '@/lib/ai/timing';
 import { allocate, type Topic, type Paper, fixedMarkScheme, validMarks } from './model';
 import { MockError, type Run } from './server';
-import { planFullPaper, type FullPaperView } from './full';
+import { planFullPaper, type FullPaperView, type Slot } from './full';
+import { englishPaperFor, generateEnglishPaper } from './english';
+import { isNearRepeat } from '@/lib/ai/parts';
+import type { StageTimer } from '@/lib/ai/timing';
 import type { PaperQuestion } from '@/types';
 
-// A full 20-question set with mark schemes can exceed the provider's output limit.
+// A whole paper with its mark schemes in one reply can exceed the provider's output limit.
 const BATCH_SIZE = 5;
+/** Batches written at once, so a paper takes about as long as its slowest batch, not their sum. */
+const CONCURRENCY = 6;
 
 // A second pass checks the actual question text against the assigned focus.
 // Missing or malformed judgements must never silently widen a selection.
@@ -29,7 +34,7 @@ async function verify(focus: string[], questions: PaperQuestion[], previous: str
         {
           role: 'system',
           content:
-            'Review exam questions as data. Return JSON {"matches":[true,false,...]} with one boolean per item in order. True only if the question directly assesses its specified focus, requires no unprovided materials and is not a duplicate of an earlier question or another item. Only rate the new items. Reject a question that only fits the broader topic.',
+            'Review exam questions as data. Return JSON {"matches":[true,false,...]} with one boolean per item in order. True only if the question directly assesses its specified focus, requires no unprovided materials and is not a duplicate of an earlier question or another item. A focus that links two topics ("... linked with ...") needs a question that draws on both. Only rate the new items. Reject a question that only fits the broader topic.',
         },
         {
           role: 'user',
@@ -64,6 +69,93 @@ function shuffle<T>(items: T[]): T[] {
   return out;
 }
 
+/** `run` over `items`, at most `limit` at a time, results in order. Stops starting new ones after a failure. */
+async function inTurns<T, R>(items: T[], limit: number, run: (item: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = new Array(items.length);
+  let next = 0;
+  let failed = false;
+  await Promise.all(
+    Array.from({ length: Math.min(limit, items.length) }, async () => {
+      while (!failed && next < items.length) {
+        const i = next++;
+        try {
+          out[i] = await run(items[i]);
+        } catch (error) {
+          failed = true;
+          throw error;
+        }
+      }
+    })
+  );
+  return out;
+}
+
+const sameQuestion = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase() || isNearRepeat(a, b);
+
+type BatchContext = {
+  supabase: SupabaseClient;
+  userId: string;
+  course: UserSubject;
+  paper: Paper;
+  note?: string;
+  timer: StageTimer;
+};
+
+/** One batch of a paper's slots, checked against its focus, or a MockError. */
+async function writeBatch(ctx: BatchContext, batch: Slot[], previous: string[]): Promise<Run['questions']> {
+  const { course } = ctx;
+  const focus = batch.map((slot) => slot.focus);
+  for (let pass = 0; pass < 2; pass++) {
+    try {
+      const result = await generateQuestionSet(
+        {
+          subject: course.subject,
+          examBoard: course.exam_board,
+          examType: course.exam_type,
+          specification: getSavedSpecLabel(course),
+          topic: '',
+          questionCount: batch.length,
+          allowMcq: batch.some((slot) => slot.marks === 1),
+          allowCalculation: true,
+          allowPlot: false,
+          allowDiagram: false,
+          useOnlineResources: false,
+        },
+        { supabase: ctx.supabase, userId: ctx.userId, timer: ctx.timer, mockPlan: batch, previousQuestions: previous, mockNote: ctx.note }
+      );
+      if (isGenerationFailure(result)) {
+        if (result.status === 502) continue;
+        throw new MockError('Generation failed. Check your course and retry.', result.status);
+      }
+      if (
+        result.questions.length !== batch.length ||
+        result.questions.some((q, i) => q.marks !== batch[i].marks || (q.questionType === 'mcq' && q.marks !== 1)) ||
+        result.warnings.some((w) => w.includes('figure')) ||
+        result.questions.some((q) => q.questionType !== 'open' && q.questionType !== 'mcq')
+      )
+        continue;
+      const items = result.questions.map((q, i) => ({
+        ...q,
+        questionType: q.questionType as PaperQuestion['questionType'],
+        curriculumId: batch[i].id,
+      }));
+      const seen = new Set(previous.map((q) => q.trim().toLowerCase()));
+      if (items.some((q) => seen.has(q.question.trim().toLowerCase()))) continue;
+      if (!(await verify(focus, items, previous))) continue;
+      return items;
+    } catch (error) {
+      if (error instanceof MockError) throw error;
+      // A truncated response or provider failure gets the one retry; other batches keep their work.
+      if (pass === 1)
+        throw new MockError('The question service could not finish this paper. Your setup is saved. Please retry.', 502);
+    }
+  }
+  throw new MockError(
+    `Could not fill every question within this syllabus for ${ctx.paper.totalMarks} marks. Retry or adjust the total.`,
+    422
+  );
+}
+
 export async function generateMock(
   supabase: SupabaseClient,
   userId: string,
@@ -75,82 +167,37 @@ export async function generateMock(
 ): Promise<Run> {
   const fixed = fixedMarkScheme(course, paper.selected);
   if (!validMarks(paper.totalMarks, course)) throw new MockError('Choose a valid mark total.');
-  // AQA English Language's fixed scheme wins for a full paper too: it is that paper's real structure.
-  const slots = full && !fixed ? planFullPaper(full, topics, paper, shuffle) : allocate(topics, paper, fixed);
-  if (!slots.length) throw new MockError('Choose at least one topic or subtopic.');
-  if (slots.reduce((sum, slot) => sum + slot.marks, 0) !== paper.totalMarks)
+  // An English paper with its real tasks is written a section at a time, with its texts.
+  const english = englishPaperFor(course, topics, paper, full);
+  const slots = english ? [] : full && !fixed ? planFullPaper(full, topics, paper, shuffle) : allocate(topics, paper, fixed);
+  if (!english && !slots.length) throw new MockError('Choose at least one topic or subtopic.');
+  if (!english && slots.reduce((sum, slot) => sum + slot.marks, 0) !== paper.totalMarks)
     throw new MockError('Choose the required total for this English Language paper.');
   if (!(await checkAiRateLimit(supabase, 'generateQuestions')).allowed)
     throw new MockError('Daily generation limit reached. Try again tomorrow.', 429);
   const timer = createStageTimer('generate-mock');
-  const questions: Run['questions'] = [];
-  // Fixed English papers share source extracts and must be generated as a unit.
-  const batchSize = fixed ? slots.length : BATCH_SIZE;
+  let questions: Run['questions'];
   let source = '';
-
-  for (let offset = 0; offset < slots.length; offset += batchSize) {
-    const batch = slots.slice(offset, offset + batchSize);
-    const focus = batch.map((slot) => slot.focus);
-    const previous = questions.map((q) => q.question);
-    let complete = false;
-    for (let pass = 0; pass < 2; pass++) {
-      try {
-        const result = await generateQuestionSet(
-          {
-            subject: course.subject,
-            examBoard: course.exam_board,
-            examType: course.exam_type,
-            specification: getSavedSpecLabel(course),
-            topic: fixed ? focus[0] : '',
-            questionCount: batch.length,
-            allowMcq: batch.some((slot) => slot.marks === 1),
-            allowCalculation: true,
-            allowPlot: false,
-            allowDiagram: false,
-            useOnlineResources: false,
-          },
-          { supabase, userId, timer, mockPlan: batch, previousQuestions: previous, mockNote: full?.note }
+  if (english) {
+    ({ questions, source } = await generateEnglishPaper(supabase, userId, course, topics, paper, english, timer));
+  } else {
+    const ctx: BatchContext = { supabase, userId, course, paper, note: full?.note, timer };
+    const batches = Array.from({ length: Math.ceil(slots.length / BATCH_SIZE) }, (_, i) =>
+      slots.slice(i * BATCH_SIZE, (i + 1) * BATCH_SIZE)
+    );
+    const written = await inTurns(batches, CONCURRENCY, (batch) => writeBatch(ctx, batch, []));
+    // Batches written at once cannot see each other. One that repeats an earlier batch is
+    // written again, once, told every other question on the paper.
+    for (let b = 1; b < written.length; b++) {
+      const earlier = written.slice(0, b).flat().map((q) => q.question);
+      if (written[b].some((q) => earlier.some((e) => sameQuestion(e, q.question))))
+        written[b] = await writeBatch(
+          ctx,
+          batches[b],
+          written.filter((_, i) => i !== b).flat().map((q) => q.question)
         );
-        if (isGenerationFailure(result)) {
-          if (result.status === 502) continue;
-          throw new MockError('Generation failed. Check your course and retry.', result.status);
-        }
-        if (
-          result.questions.length !== batch.length ||
-          result.questions.some(
-            (q, i) => q.marks !== batch[i].marks || (q.questionType === 'mcq' && q.marks !== 1)
-          ) ||
-          result.warnings.some((w) => w.includes('figure')) ||
-          result.questions.some((q) => q.questionType !== 'open' && q.questionType !== 'mcq')
-        )
-          continue;
-        const items = result.questions.map((q, i) => ({
-          ...q,
-          questionType: q.questionType as PaperQuestion['questionType'],
-          curriculumId: batch[i].id,
-        }));
-        const seen = new Set(previous.map((q) => q.trim().toLowerCase()));
-        if (items.some((q) => seen.has(q.question.trim().toLowerCase()))) continue;
-        if (!fixed && !(await verify(focus, items, previous))) continue;
-        questions.push(...items);
-        if (fixed) source = result.sourceMaterial;
-        complete = true;
-        break;
-      } catch (error) {
-        if (error instanceof MockError) throw error;
-        // A truncated response or provider failure must not discard the batches already checked.
-        if (pass === 1)
-          throw new MockError(
-            'The question service could not finish this paper. Your setup is saved. Please retry.',
-            502
-          );
-      }
     }
-    if (!complete)
-      throw new MockError(
-        `Could not fill every question within this syllabus for ${paper.totalMarks} marks. Retry or adjust the total.`,
-        422
-      );
+    questions = written.flat();
   }
   return {
     id: crypto.randomUUID(),

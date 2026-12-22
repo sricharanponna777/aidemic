@@ -16,7 +16,6 @@ export function MockPapers({
   review: (paperId: string) => void;
 }) {
   const hasReady = mock.papers.some((p) => mock.runs[p.id]?.state === 'ready' && !outOfOrder(mock, p.id));
-  const needsSetup = mock.papers.every((p) => !mock.runs[p.id] && !p.selected.length);
   return (
     <div className="px-5">
       <div className="divide-y divide-subtle">
@@ -81,16 +80,11 @@ export function MockPapers({
           );
         })}
       </div>
-      {(hasReady || needsSetup) && (
-        <div className="space-y-1 border-t border-subtle py-4 text-sm text-content-muted">
-          {hasReady && (
-            <p>
-              On screen, the timer starts when you select Start on screen. On paper, you print the paper, time
-              yourself, then photograph your answers to be marked.
-            </p>
-          )}
-          {needsSetup && <p>To choose a syllabus for your papers, go to All mocks and select Edit.</p>}
-        </div>
+      {hasReady && (
+        <p className="border-t border-subtle py-4 text-sm text-content-muted">
+          On screen, the timer starts when you select Start on screen. On paper, you print the paper, time yourself,
+          then photograph your answers to be marked.
+        </p>
       )}
     </div>
   );

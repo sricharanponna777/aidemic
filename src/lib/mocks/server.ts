@@ -14,7 +14,6 @@ import {
   AQA_ENGLISH_LANGUAGE_PAPERS,
   FIXED_TOTAL,
   fixedMarkScheme,
-  sameSettings,
   uuid,
   type Mock,
   type Paper,
@@ -217,21 +216,6 @@ export function studentView(mock: StoredMock): Mock {
   const { id, version, title, student_subject_id, papers } = mock;
   return { id, version, title, student_subject_id, papers, runs, kind: mock.kind ?? 'custom', now: Date.now() };
 }
-export function retainRuns(mock: StoredMock, papers: Paper[]) {
-  const runs: StoredMock['runs'] = {};
-  for (const old of mock.papers) {
-    const run = mock.runs[old.id];
-    if (!run) continue;
-    const next = papers.find((p) => p.id === old.id);
-    if (next && sameSettings(old, next)) runs[old.id] = run;
-    else if (run.state === 'live' || run.state === 'locked')
-      throw new MockError('Finish the current sitting before changing this paper.', 409);
-    else if (run.state === 'printed')
-      throw new MockError('Mark or delete the printed copy of this paper before changing it.', 409);
-  }
-  return runs;
-}
-
 export function transition(
   run: Run,
   paper: Paper,
@@ -250,7 +234,8 @@ export function transition(
     if (
       !Array.isArray(raw) ||
       raw.length !== run.questions.length ||
-      raw.some((a) => typeof a !== 'string' || a.length > 5000 || a.includes('\0'))
+      // Editor HTML, so longer than the text it holds: room for an English essay of about 2,000 words.
+      raw.some((a) => typeof a !== 'string' || a.length > 20000 || a.includes('\0'))
     )
       throw new MockError('Invalid answers.');
     run.answers = raw;

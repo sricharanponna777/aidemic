@@ -1,13 +1,12 @@
 import { createClient } from '@/lib/supabase-server';
 import { readExamBody } from '@/lib/ai/readExamBody';
 import { createAdminClient } from '@/lib/supabase-admin';
-import { outOfOrder, parsePapers, pendingPaper, uuid } from '@/lib/mocks/model';
+import { outOfOrder, parsePapers, pendingPaper, sittable, uuid } from '@/lib/mocks/model';
 import {
   courseTopics,
   loadMock,
   MockError,
   printRun,
-  retainRuns,
   studentView,
   transition,
   updateMock,
@@ -66,13 +65,18 @@ async function handle(request: Request) {
     if (!body) throw new MockError('Invalid request.');
     const receivedAt = Date.now();
     const { action, id, version, paperId, runId } = body;
-    if (action === 'save' && !id) {
+    // A mock is fixed once it is created: it can be sat, but never edited or deleted.
+    if (action === 'save') {
+      if (id) throw new MockError('A mock cannot be changed once it is created.', 409);
       if (!uuid(body.student_subject_id)) throw new MockError('Choose a subject.');
       const { topics, course } = await courseTopics(db, user.id, body.student_subject_id);
       const papers = parsePapers(body.papers, topics, course);
       const title = typeof body.title === 'string' ? body.title.trim() : '';
       if (!papers || !title || title.length > 100)
         throw new MockError('Check the mock name, papers and syllabus.');
+      // With no way to edit it later, a paper with no syllabus could never be sat.
+      if (papers.some((paper) => !sittable(topics, paper, course)))
+        throw new MockError('Choose the topics for every paper before saving the mock.');
       const result = await admin
         .from('timed_mocks')
         .insert({ user_id: user.id, student_subject_id: body.student_subject_id, title, papers })
@@ -98,80 +102,51 @@ async function handle(request: Request) {
       if (result.error) throw result.error;
       return Response.json(studentView(await loadMock(admin, user.id, result.data.id)));
     }
+    if (action !== 'generate' && action !== 'print' && action !== 'start' && action !== 'answers' && action !== 'submit')
+      throw new MockError('Unknown action.');
     if (!uuid(id) || !Number.isInteger(version)) throw new MockError('Invalid mock.');
     const mock = await loadMock(admin, user.id, id);
     if (version !== mock.version) throw new MockError('This mock has changed. Reopen it to continue.', 409);
     if (action !== 'answers' && action !== 'submit' && pendingPaper(mock))
-      throw new MockError('Finish your current paper first.', 409);
-    if (action === 'delete') {
-      const { data, error } = await admin
-        .from('timed_mocks')
-        .delete()
-        .eq('user_id', user.id)
-        .eq('id', id)
-        .eq('version', mock.version)
-        .eq('in_progress', false)
-        .select('id')
-        .maybeSingle();
-      if (error) throw error;
-      if (!data) throw new MockError('This mock changed. Refresh the list before deleting it.', 409);
-      return Response.json(data);
+      throw new MockError('Please finish your current paper first.', 409);
+    const paper = mock.papers.find((p) => p.id === paperId);
+    if (!paper) throw new MockError('Paper not found.', 404);
+    const run = mock.runs[paper.id];
+    if (action === 'generate' || action === 'start' || action === 'print') {
+      const reason = outOfOrder(mock, paper.id);
+      if (reason) throw new MockError(reason, 409);
     }
-    if (action === 'save' && mock.kind === 'full') {
-      // A full mock's papers are the real ones and its options were chosen once: only the
-      // name can change, whatever papers the request carries.
-      const title = typeof body.title === 'string' ? body.title.trim() : '';
-      if (!title || title.length > 100) throw new MockError('Give the mock a name of up to 100 characters.');
-      mock.title = title;
-    } else if (action === 'save') {
+    if (action === 'generate' && mock.kind === 'full') {
       const { topics, course } = await courseTopics(db, user.id, mock.student_subject_id);
-      const papers = parsePapers(body.papers, topics, course);
-      const title = typeof body.title === 'string' ? body.title.trim() : '';
-      if (!papers || !title || title.length > 100)
-        throw new MockError('Check paper names and selections against your current syllabus.');
-      mock.runs = retainRuns(mock, papers);
-      mock.title = title;
-      mock.papers = papers;
-    } else {
-      const paper = mock.papers.find((p) => p.id === paperId);
-      if (!paper) throw new MockError('Paper not found.', 404);
-      const run = mock.runs[paper.id];
-      if (action === 'generate' || action === 'start' || action === 'print') {
-        const reason = outOfOrder(mock, paper.id);
-        if (reason) throw new MockError(reason, 409);
+      const resolved = resolveFullMock(course, topics);
+      const view = 'template' in resolved ? resolved.template.papers.find((p) => p.real === paper.real) : undefined;
+      const rebuilt = view && buildFullPaper(view, topics, paper.choices);
+      if (!view || !rebuilt || !sameFullPaper(paper, rebuilt))
+        throw new MockError(
+          "This course's syllabus has changed since the mock was created. Create a new full mock to sit it.",
+          409
+        );
+      mock.runs[paper.id] = await generateMock(db, user.id, course, topics, paper, view);
+    } else if (action === 'generate') {
+      const { topics, course } = await courseTopics(db, user.id, mock.student_subject_id);
+      if (!parsePapers([paper], topics, course))
+        throw new MockError('Your syllabus has changed. Review your selections.');
+      mock.runs[paper.id] = await generateMock(db, user.id, course, topics, paper);
+    } else if (action === 'print') {
+      if (!run || run.id !== runId) throw new MockError('Attempt not found.', 404);
+      const printed = await printRun(admin, user.id, mock, paper, run);
+      try {
+        await updateMock(admin, user.id, mock);
+      } catch (error) {
+        // A sheet no run points at would only turn up in the practice tray, as a mock
+        // the student cannot find again from their mocks.
+        await admin.from('printed_papers').delete().eq('id', printed).eq('user_id', user.id);
+        throw error;
       }
-      if (action === 'generate' && mock.kind === 'full') {
-        const { topics, course } = await courseTopics(db, user.id, mock.student_subject_id);
-        const resolved = resolveFullMock(course, topics);
-        const view = 'template' in resolved ? resolved.template.papers.find((p) => p.real === paper.real) : undefined;
-        const rebuilt = view && buildFullPaper(view, topics, paper.choices);
-        if (!view || !rebuilt || !sameFullPaper(paper, rebuilt))
-          throw new MockError(
-            "This course's syllabus has changed since the mock was created. Create a new full mock to sit it.",
-            409
-          );
-        mock.runs[paper.id] = await generateMock(db, user.id, course, topics, paper, view);
-      } else if (action === 'generate') {
-        const { topics, course } = await courseTopics(db, user.id, mock.student_subject_id);
-        if (!parsePapers([paper], topics, course))
-          throw new MockError('Your syllabus has changed. Review your selections.');
-        mock.runs[paper.id] = await generateMock(db, user.id, course, topics, paper);
-      } else if (action === 'print') {
-        if (!run || run.id !== runId) throw new MockError('Attempt not found.', 404);
-        const printed = await printRun(admin, user.id, mock, paper, run);
-        try {
-          await updateMock(admin, user.id, mock);
-        } catch (error) {
-          // A sheet no run points at would only turn up in the practice tray, as a mock
-          // the student cannot find again from their mocks.
-          await admin.from('printed_papers').delete().eq('id', printed).eq('user_id', user.id);
-          throw error;
-        }
-        return Response.json(studentView(mock));
-      } else if (action === 'start' || action === 'answers' || action === 'submit') {
-        if (!run || run.id !== runId) throw new MockError('Attempt not found.', 404);
-        transition(run, paper, action, body.answers, action === 'start' ? Date.now() : receivedAt);
-      } else throw new MockError('Unknown action.');
+      return Response.json(studentView(mock));
+    } else {
+      if (!run || run.id !== runId) throw new MockError('Attempt not found.', 404);
+      transition(run, paper, action, body.answers, action === 'start' ? Date.now() : receivedAt);
     }
     await updateMock(admin, user.id, mock);
     return Response.json(studentView(mock));

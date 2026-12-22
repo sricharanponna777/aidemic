@@ -350,6 +350,8 @@ const normalizePayload = (raw: GenerateQuestionsPayload, assignedMarks = false) 
     part: null as QuestionSetPart | null,
     /** A mock batch's total marks, set from the server's plan; 0 for a free-form set. */
     plannedMarks: 0,
+    /** A section of a real English paper, whose own format (and texts) the mock supplies. */
+    ownFormat: false,
   };
 };
 
@@ -552,7 +554,7 @@ const normalizeQuestion = (
 
   const normalized: ExamQuestion = {
     questionType,
-    question: txt(questionText, payload.subject === 'english language' ? 9000 : 2600),
+    question: txt(questionText, payload.subject === 'english language' ? 9000 : payload.ownFormat ? 4000 : 2600),
     marks,
     commandWord: txt(safe(inferCommandWord(questionText, readString(record, ['commandWord', 'command_word', 'command']))), 80),
     isCalculation,
@@ -649,7 +651,7 @@ const usesAqaEnglishLanguagePapers = (payload: ReturnType<typeof normalizePayloa
   payload.subject === 'english language' && payload.examBoard === 'aqa' && payload.examType === 'gcse';
 
 const getEnglishLanguagePaper = (payload: ReturnType<typeof normalizePayload>) => {
-  if (!usesAqaEnglishLanguagePapers(payload)) return null;
+  if (payload.ownFormat || !usesAqaEnglishLanguagePapers(payload)) return null;
   const combined = `${payload.topic} ${payload.prompt} ${payload.specification}`.toLowerCase();
   if (/\bpaper\s*2\b/.test(combined)) return 'paper2';
   return 'paper1';
@@ -751,7 +753,9 @@ const buildPrompt = (
     ]),
     buildCourseSection(payload, 'generate'),
     promptSection('3. QUESTION DESIGN', [
-      '- Each question tests one clearly identifiable piece of course content or skill, and is answerable on its own without seeing any other question.',
+      payload.ownFormat
+        ? '- Each question follows the real paper format it is given, and may refer to the texts printed for its section.'
+        : '- Each question tests one clearly identifiable piece of course content or skill, and is answerable on its own without seeing any other question.',
       '- Use the command words, phrasing, contexts and mark tariffs this exam board actually uses for this qualification and tier.',
       '- Every question must have exactly one defensible correct answer (or, for extended responses, a clear set of creditworthy points). No ambiguity, no trick wording, no reliance on information the student is not given.',
       '- Any data, values or context the student needs must be in the question text. Present a data set as a markdown table (| col | col |).',
@@ -767,7 +771,9 @@ const buildPrompt = (
       '- commandWord: the exact command word the question uses (e.g. Calculate, Explain, Evaluate, State). Never empty.',
       '- isCalculation: true only when a numeric calculation is required.',
       '- skillsAssessed: at least one item naming the assessment objective, e.g. "AO1 Knowledge", "AO2 Application".',
-      '- Keep all text fields concise: question ≤2 sentences (plus any data table it needs), markScheme items ≤15 words each, modelAnswer ≤40 words, skillsAssessed ≤1 item.',
+      payload.ownFormat
+        ? '- Write each question as fully as its real format needs, with its bullet points. markScheme: the level descriptors and indicative content an examiner would use, ≤40 words per item. modelAnswer: the plan of a top-band answer, ≤150 words, never a full essay. skillsAssessed ≤2 items.'
+        : '- Keep all text fields concise: question ≤2 sentences (plus any data table it needs), markScheme items ≤15 words each, modelAnswer ≤40 words, skillsAssessed ≤1 item.',
     ]),
     promptSection('5. QUESTION FORMATS', [
       `- ${formatInstruction}`,
@@ -1407,17 +1413,27 @@ export async function generateQuestionSet(
     previousQuestions?: string[];
     /** A full mock paper's own rule, such as being non-calculator. Server-authored only. */
     mockNote?: string;
+    /**
+     * One section of a real English paper (src/lib/mocks/english.ts): its format, the texts
+     * printed for it and the texts the model must write. Replaces the self-contained rule.
+     * Server-authored only.
+     */
+    mockSection?: string;
   }
 ): Promise<GenerationSuccess | GenerationFailure> {
   const { supabase, userId, timer } = ctx;
   const onStage = ctx.onStage ?? (() => {});
   const payload = normalizePayload(rawBody, !!ctx.mockPlan);
   if (ctx.mockPlan) payload.plannedMarks = ctx.mockPlan.reduce((sum, slot) => sum + slot.marks, 0);
-  if (ctx.mockPlan && !usesAqaEnglishLanguagePapers(payload)) {
+  if (ctx.mockPlan && (ctx.mockSection || !usesAqaEnglishLanguagePapers(payload))) {
     payload.topic = 'Custom mock syllabus';
+    payload.ownFormat = !!ctx.mockSection;
     payload.prompt = 'Follow this numbered syllabus exactly in order. Only test the assigned focus for each question. ' +
       'Use each assigned mark value exactly. Match the demand and mark scheme to it. Use MCQs only for one mark. ' +
-      'Each question must be self-contained. Do not refer to missing diagrams or shared sources.\n' +
+      (ctx.mockSection ??
+        'Each question must be self-contained. Do not refer to missing diagrams or shared sources. ' +
+          'A focus that links two topics ("... linked with ...") is one question that draws on both, as a synoptic question on a real paper does.') +
+      (ctx.mockSection ? '\n\nTHIS SECTION\'S QUESTIONS:\n' : '\n') +
       (ctx.mockNote ? ctx.mockNote + '\n' : '') +
       ctx.mockPlan.map(({ focus, marks }, i) => `${i + 1}. ${focus} [${marks} marks]`).join('\n');
     if (ctx.previousQuestions?.length) {

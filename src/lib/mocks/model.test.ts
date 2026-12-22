@@ -9,11 +9,15 @@ import {
   questionMarks,
   maxTotalMarks,
   MAX_TOTAL,
+  MAX_QUESTIONS,
+  LINK_FROM,
   timeAllowed,
   outOfOrder,
+  sittable,
+  AQA_ENGLISH_LANGUAGE_PAPERS,
   type RunView,
 } from './model';
-import { transition, studentView, retainRuns, type StoredMock, type Run } from './server';
+import { transition, studentView, type StoredMock, type Run } from './server';
 import { specifications } from '@/lib/ai/subjectConfig';
 
 /** Every GCSE and A-Level specification the app offers. */
@@ -101,17 +105,34 @@ describe('custom syllabuses', () => {
       for (const size of [1, 9, 30]) {
         const plan = questionMarks(total, size);
         if (
-          plan.length > 20 ||
+          plan.length > MAX_QUESTIONS ||
+          // Never under two marks a question on average.
+          plan.length > Math.max(1, Math.floor(total / 2)) ||
           plan.some((n) => n < 1 || n > 40 || !Number.isInteger(n)) ||
           plan.reduce((sum, n) => sum + n, 0) !== total
         )
           throw new Error('Invalid distribution for ' + total);
       }
     }
-    expect(questionMarks(3, 12)).toEqual([1, 1, 1]);
+    expect(questionMarks(3, 12)).toEqual([3]);
+    // More selections than the old 20-question cap each get a question of their own.
+    expect(questionMarks(120, 45)).toHaveLength(45);
+    expect(questionMarks(210, 80)).toHaveLength(MAX_QUESTIONS);
     expect(questionMarks(10, 0)).toEqual([]);
     expect(questionMarks(0, 2)).toEqual([]);
     expect(new Set(questionMarks(80, 4)).size).toBeGreaterThan(1);
+  });
+  it('links every other long question to a second topic, and leaves a fixed format alone', () => {
+    const slots = allocate(topics, { ...two, totalMarks: 40, selected: ['methods', 'data', 'urban'] });
+    const long = slots.filter((s) => s.marks >= LINK_FROM);
+    expect(long.length).toBeGreaterThan(1);
+    long.forEach((slot, i) => expect(slot.focus.includes('; linked with ')).toBe(i % 2 === 0));
+    // The second topic is a different topic, where the paper has one.
+    expect(long[0].focus.split('; linked with ')[1].startsWith(long[0].topic)).toBe(false);
+    expect(slots.filter((s) => s.marks < LINK_FROM).some((s) => s.focus.includes('linked'))).toBe(false);
+    const english = { ...course, subject: 'english language' } as const;
+    const fixed = allocate(AQA_ENGLISH_LANGUAGE_PAPERS, { ...newPaper(1, english), selected: ['aqa-1'] }, fixedMarkScheme(english, ['aqa-1']));
+    expect(fixed.some((s) => s.focus.includes('linked'))).toBe(false);
   });
   it('rejects forged choices, duplicate paper ids and invalid limits while permitting empty drafts', () => {
     expect(parsePapers([two, three], topics)).toEqual([two, three]);
@@ -128,6 +149,15 @@ describe('custom syllabuses', () => {
       { name: ' ' },
     ])
       expect(parsePapers([{ ...two, ...patch }], topics)).toBeNull();
+  });
+  it('creates a mock only from papers that can be generated, since it cannot be edited later', () => {
+    expect(sittable(topics, two, course)).toBe(true);
+    expect(sittable(topics, { ...two, selected: [] }, course)).toBe(false);
+    const english = { ...course, subject: 'english language' } as const;
+    const paper = newPaper(1, english);
+    expect(sittable(AQA_ENGLISH_LANGUAGE_PAPERS, { ...paper, selected: ['aqa-1'] }, english)).toBe(true);
+    // Both English papers at once has no fixed format to generate.
+    expect(sittable(AQA_ENGLISH_LANGUAGE_PAPERS, { ...paper, selected: ['aqa-1', 'aqa-2'] }, english)).toBe(false);
   });
   it('limits a paper to one and a half times the course’s largest real paper', () => {
     const maths = { ...course, subject: 'mathematics' } as const; // AQA GCSE: 80-mark papers
@@ -153,7 +183,7 @@ describe('custom syllabuses', () => {
   it('constrains fixed formats only for the correct course', () => {
     const english = { ...course, subject: 'english language' } as const;
     expect(newPaper(1, english).totalMarks).toBe(80);
-    expect(fixedMarkScheme(english, ['aqa-1'])).toEqual([1, 1, 1, 1, 8, 8, 20, 40]);
+    expect(fixedMarkScheme(english, ['aqa-1'])).toEqual([4, 8, 8, 20, 40]);
     expect(fixedMarkScheme(english, ['aqa-2'])).toEqual([4, 8, 12, 16, 40]);
     expect(fixedMarkScheme(english, ['aqa-1', 'aqa-2'])).toEqual([]);
     expect(fixedMarkScheme(course, ['methods'])).toBeNull();
@@ -190,20 +220,8 @@ describe('timed attempts', () => {
     transition(blank, two, 'submit', ['A'], blank.deadline + 1);
     expect(blank.state).toBe('unanswered');
   });
-  it('invalidates only changed previews and prevents editing a live sitting', () => {
-    const r = run();
-    const m = mock(r);
-    expect(retainRuns(m, [two])).toEqual(m.runs);
-    expect(retainRuns(m, [{ ...two, totalMarks: 5 }])).toEqual({});
-    transition(r, two, 'start', null, 0);
-    expect(() => retainRuns(m, [three])).toThrow();
-  });
-  it('keeps a printed paper out of edits until it is marked or deleted', () => {
-    const r = { ...run(), state: 'printed' as const, printedPaperId: 'sheet' };
-    const m = mock(r);
-    expect(retainRuns(m, [two, three])).toEqual(m.runs);
-    expect(() => retainRuns(m, [{ ...two, totalMarks: 5 }])).toThrow(/printed copy/);
-    expect(() => retainRuns(m, [three])).toThrow(/printed copy/);
+  it('shows a printed paper without its answer key', () => {
+    const m = mock({ ...run(), state: 'printed', printedPaperId: 'sheet' });
     // A printed paper's questions are on the sheet already; its key is not.
     const view = studentView(m).runs[two.id];
     expect(view).toMatchObject({ state: 'printed', printedPaperId: 'sheet' });
@@ -216,12 +234,12 @@ describe('timed attempts', () => {
       const runs = Object.fromEntries(Object.entries(states).map(([id, state]) => [id, { state }]));
       return papers.map((p) => outOfOrder({ papers, runs }, p.id));
     };
-    expect(at({})).toEqual([null, 'Finish Paper 1 to unlock this paper.', 'Finish Paper 2 to unlock this paper.']);
+    expect(at({})).toEqual([null, 'Please finish Paper 1 to unlock this paper.', 'Please finish Paper 2 to unlock this paper.']);
     for (const state of ['ready', 'live', 'locked'] as const)
-      expect(at({ [one.id]: state })[1]).toBe('Finish Paper 1 to unlock this paper.');
+      expect(at({ [one.id]: state })[1]).toBe('Please finish Paper 1 to unlock this paper.');
     // Printing shows every question, so a sheet on the desk does not count until it is marked.
     expect(at({ [one.id]: 'printed' })[1]).toMatch(/^Upload your answers to Paper 1/);
-    expect(at({ [one.id]: 'marked' })).toEqual([null, null, 'Finish Paper 2 to unlock this paper.']);
+    expect(at({ [one.id]: 'marked' })).toEqual([null, null, 'Please finish Paper 2 to unlock this paper.']);
     // A paper submitted blank is finished too.
     expect(at({ [one.id]: 'marked', [two.id]: 'unanswered' })).toEqual([null, null, null]);
     // Each paper waits only for the one before it: re-sitting Paper 1 does not relock Paper 3.

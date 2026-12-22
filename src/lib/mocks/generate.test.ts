@@ -74,12 +74,15 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 describe('mock question generation', () => {
-  it('recovers from a truncated batch without repeating earlier work or changing the 100-mark plan', async () => {
+  it('writes a long paper in batches at once, retrying a truncated one without changing the 100-mark plan', async () => {
     provider([]);
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const longPaper = { ...paper, totalMarks: 100 };
     const plan = allocate(topics, longPaper);
-    const calls: number[] = [];
+    // Past the old 20-question cap: two marks or more a question, four on average here.
+    expect(plan).toHaveLength(25);
+    let calls = 0;
+    let site = 0;
     let verified = 0;
     vi.stubGlobal(
       'fetch',
@@ -87,14 +90,14 @@ describe('mock question generation', () => {
         const { messages } = JSON.parse(init.body);
         if (messages[0].content.includes('Review exam questions')) {
           const { items, previous } = JSON.parse(messages[1].content);
-          expect(previous).toHaveLength(verified);
+          // Batches written at once are not told each other's questions.
+          expect(previous).toEqual([]);
           verified += items.length;
           return Response.json({
             choices: [{ message: { content: JSON.stringify({ matches: items.map(() => true) }) } }],
           });
         }
-        calls.push(verified);
-        if (calls.length === 2) {
+        if (++calls === 2) {
           return Response.json({
             choices: [
               { finish_reason: 'length', message: { content: '{"questions":[{"markScheme":["private-key-text' } },
@@ -102,9 +105,9 @@ describe('mock question generation', () => {
           });
         }
         const requests = [...String(messages[1].content).matchAll(/^(\d+)\. .+? \[(\d+) marks\]$/gm)];
-        const questions = requests.map((match, i) => ({
+        const questions = requests.map((match) => ({
           questionType: 'open',
-          question: 'Explain the change at site ' + (verified + i) + '.',
+          question: 'Explain the change at site ' + site++ + '.',
           marks: Number(match[2]),
           commandWord: 'Explain',
           markScheme: ['Credit a valid explanation.'],
@@ -116,13 +119,55 @@ describe('mock question generation', () => {
       })
     );
     const run = await generateMock(client, 'student', course, topics, longPaper);
-    expect(calls).toEqual([0, 5, 5, 10, 15]);
-    expect(verified).toBe(20);
+    // Five batches of five, and the truncated one once more.
+    expect(calls).toBe(6);
+    expect(verified).toBe(25);
     expect(run.questions.map((q) => [q.curriculumId, q.marks])).toEqual(plan.map((s) => [s.id, s.marks]));
     expect(run.questions.reduce((sum, q) => sum + q.marks, 0)).toBe(100);
-    expect(run.answers).toHaveLength(20);
+    expect(run.answers).toHaveLength(25);
     expect(run.deadline).toBe(0);
     expect(JSON.stringify(warn.mock.calls)).not.toContain('private-key-text');
+  });
+  it('writes a batch again, told the rest of the paper, when it repeats an earlier batch', async () => {
+    provider([]);
+    const longPaper = { ...paper, totalMarks: 40 };
+    const plan = allocate(topics, longPaper);
+    expect(plan).toHaveLength(10);
+    const told: string[][] = [];
+    let site = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url, init) => {
+        const { messages } = JSON.parse(init.body);
+        if (messages[0].content.includes('Review exam questions')) {
+          const { items } = JSON.parse(messages[1].content);
+          return Response.json({
+            choices: [{ message: { content: JSON.stringify({ matches: items.map(() => true) }) } }],
+          });
+        }
+        const prompt = String(messages[1].content);
+        const avoid = prompt.match(/Avoid repeating any of these earlier questions: (\[.*\])/);
+        if (avoid) told.push(JSON.parse(avoid[1]));
+        const requests = [...prompt.matchAll(/^(\d+)\. .+? \[(\d+) marks\]$/gm)];
+        // The first two batches both open with the same question; the rewrite does not.
+        const questions = requests.map((match, i) => ({
+          questionType: 'open',
+          question: i === 0 && !avoid ? 'Explain why cities grow.' : 'Explain the change at site ' + site++ + '.',
+          marks: Number(match[2]),
+          commandWord: 'Explain',
+          markScheme: ['Credit a valid explanation.'],
+          modelAnswer: 'A model explanation.',
+        }));
+        return Response.json({
+          choices: [{ message: { content: JSON.stringify({ questions, sourceMaterial: '' }) } }],
+        });
+      })
+    );
+    const run = await generateMock(client, 'student', course, topics, longPaper);
+    expect(told).toHaveLength(1);
+    expect(told[0]).toContain('Explain why cities grow.');
+    expect(new Set(run.questions.map((q) => q.question)).size).toBe(10);
+    expect(run.questions.map((q) => q.marks)).toEqual(plan.map((s) => s.marks));
   });
   it('returns a retryable error when the provider keeps returning broken JSON', async () => {
     provider([]);

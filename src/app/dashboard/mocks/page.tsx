@@ -5,13 +5,10 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   ArrowRight,
-  Pencil,
-  Trash2,
   BookOpen,
   Check,
   Clock,
   FileText,
-  Lock,
   Plus,
   Radar,
   Timer,
@@ -28,12 +25,11 @@ import {
   allocate,
   durations,
   fixedMarkScheme,
-  FIXED_TOTAL,
   MAX_QUESTIONS,
   maxTotalMarks,
   validMarks,
   newPaper,
-  sameSettings,
+  sittable,
   type Draft,
   type Mock,
   type Paper,
@@ -63,12 +59,9 @@ export default function MocksPage() {
   const [notice, setNotice] = useState('');
   const subject = subjects.find((s) => s.id === draft?.student_subject_id);
   const paper = draft?.papers.find((p) => p.id === active);
-  const run = saved?.runs[active];
   const pending = saved && pendingPaper(saved);
-  const dirty =
-    view === 'edit' &&
-    !!draft &&
-    (!saved || draft.title !== saved.title || JSON.stringify(draft.papers) !== JSON.stringify(saved.papers));
+  // Setup is only for a new mock, which exists only in the browser until it is saved.
+  const dirty = view === 'edit' && !!draft;
 
   const finish = useCallback((mock: Mock) => {
     setSaved(mock);
@@ -99,30 +92,15 @@ export default function MocksPage() {
   }, []);
 
   const open = useCallback(
-    async (id: string, editing = false) => {
-      setBusy(editing ? 'Loading setup…' : 'Opening mock…');
+    async (id: string) => {
+      setBusy('Opening mock…');
       setNotice('');
       setError('');
       try {
         const mock = await readMock(id);
-        const live = pendingPaper(mock);
-        if (editing && !live) {
-          const syllabus = await request<Topic[]>('/api/mocks?subject=' + mock.student_subject_id);
-          setTopics(syllabus);
-          remember(mock);
-          // Legacy empty English papers had no selection to infer the fixed total from.
-          if (syllabus.some((t) => t.id === 'aqa-1')) {
-            setDraft({
-              ...mock,
-              papers: mock.papers.map((p) => (p.selected.length ? p : { ...p, totalMarks: FIXED_TOTAL })),
-            });
-          }
-          setView('edit');
-        } else {
-          remember(mock);
-          setView('papers');
-        }
-        setActive((live ?? mock.papers[0]).id);
+        remember(mock);
+        setView('papers');
+        setActive((pendingPaper(mock) ?? mock.papers[0]).id);
       } catch (e) {
         setError(message(e));
       } finally {
@@ -140,29 +118,6 @@ export default function MocksPage() {
     }, 0);
     return () => clearTimeout(init);
   }, [loadList, open]);
-
-  async function remove(mock: Summary) {
-    if (
-      !window.confirm(
-        'Delete “' +
-          mock.title +
-          '” and all its papers? This cannot be undone. Previous scores will stay in your practice history.'
-      )
-    )
-      return;
-    setBusy('Deleting mock…');
-    setError('');
-    setNotice('');
-    try {
-      await request('/api/mocks', { action: 'delete', id: mock.id, version: mock.version });
-      setList((items) => items?.filter((item) => item.id !== mock.id) ?? null);
-      setNotice('Mock deleted.');
-    } catch (e) {
-      setError(message(e));
-    } finally {
-      setBusy('');
-    }
-  }
 
   async function create(subjectId: string) {
     const course = subjects.find((s) => s.id === subjectId);
@@ -236,16 +191,17 @@ export default function MocksPage() {
     );
     try {
       let mock = saved;
-      if (!mock || dirty) {
+      if (!mock) {
         mock = await send({
           action: 'save',
-          id: saved?.id,
-          version: saved?.version,
           title: draft.title,
           papers: draft.papers,
           student_subject_id: draft.student_subject_id,
         });
         remember(mock);
+        // A saved mock cannot be edited, so leave setup now: if generating fails, it is
+        // retried from the paper list rather than from a setup that can no longer save.
+        setView('papers');
       }
       if (action !== 'save') {
         mock = await send({
@@ -382,7 +338,7 @@ export default function MocksPage() {
         <PageHeader
           title={view === 'new' ? 'Create a mock' : 'Mocks'}
           icon={Timer}
-          eyebrow="Mocks / Timed exams"
+          eyebrow="Mocks"
           description={
             view === 'new'
               ? 'A full mock is the real exam: every paper, with its topics, marks and time. A custom mock is one you design.'
@@ -428,26 +384,10 @@ export default function MocksPage() {
                       {subjects.find((s) => s.id === m.student_subject_id)?.spec_name}
                     </span>
                   </button>
-                  <div className="flex flex-wrap items-center gap-1">
-                    {!m.in_progress && (
-                      <>
-                        {m.kind !== 'full' && (
-                          <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => open(m.id, true)}>
-                            <Pencil className="size-4" />
-                            Edit
-                          </Button>
-                        )}
-                        <Button size="sm" variant="danger-ghost" disabled={!!busy} onClick={() => remove(m)}>
-                          <Trash2 className="size-4" />
-                          Delete
-                        </Button>
-                      </>
-                    )}
-                    <Button size="sm" disabled={!!busy} onClick={() => open(m.id)}>
-                      {m.in_progress ? 'Resume' : 'Open'}
-                      <ArrowRight className="size-4" />
-                    </Button>
-                  </div>
+                  <Button size="sm" disabled={!!busy} onClick={() => open(m.id)}>
+                    {m.in_progress ? 'Resume' : 'Open'}
+                    <ArrowRight className="size-4" />
+                  </Button>
                 </div>
               ))}
             </div>
@@ -491,7 +431,7 @@ export default function MocksPage() {
                       </Button>
                       {full?.available && (
                         <Button disabled={!!busy} onClick={() => startFull(s.id)}>
-                          <Lock className="size-4" />
+                          <Plus className="size-4" />
                           Full mock
                         </Button>
                       )}
@@ -519,21 +459,16 @@ export default function MocksPage() {
     );
 
   const fixed = fixedMarkScheme(subject, paper.selected);
-  const changed = saved?.papers.find((p) => p.id === active);
-  const current = changed && sameSettings(changed, paper) ? run : undefined;
-  // The runs saving would keep, as retainRuns does: an edited paper loses its result.
-  const kept: Mock['runs'] = {};
-  for (const p of draft.papers) {
-    const old = saved?.papers.find((o) => o.id === p.id);
-    if (old && saved?.runs[p.id] && sameSettings(old, p)) kept[p.id] = saved.runs[p.id];
-  }
-  const blocked = outOfOrder({ papers: draft.papers, runs: kept }, paper.id);
-  const slots = allocate(topics, paper, current?.questionMarks ?? fixed);
+  // Nothing is sat yet, so only the first paper can be generated from setup.
+  const blocked = outOfOrder({ papers: draft.papers, runs: {} }, paper.id);
+  const slots = allocate(topics, paper, fixed);
   const distribution = new Map<string, number>();
   for (const slot of slots) distribution.set(slot.topic, (distribution.get(slot.topic) ?? 0) + slot.marks);
   const maxMarks = maxTotalMarks(subject);
   const invalidPaper = draft.papers.find((p) => !validMarks(p.totalMarks, subject));
-  const valid = draft.title.trim() && draft.papers.every((p) => p.name.trim()) && !invalidPaper && !!topics.length;
+  const unset = draft.papers.some((p) => !sittable(topics, p, subject));
+  const valid =
+    draft.title.trim() && draft.papers.every((p) => p.name.trim()) && !invalidPaper && !!topics.length && !unset;
   const canGenerate = valid && !!slots.length;
   const sidebar = (
     <>
@@ -592,25 +527,16 @@ export default function MocksPage() {
         {fixed?.length === 0 && paper.selected.length > 0 && (
           <p className="text-sm text-warning">Choose a single complete paper.</p>
         )}
-        {run && !current && (
-          <p className="text-sm text-warning">
-            Saving these changes clears the current paper preview. Previous scores stay in your practice history.
-          </p>
-        )}
         <div className="space-y-2 border-t border-subtle pt-3">
-          <Button
-            className="w-full"
-            variant={current ? 'secondary' : 'primary'}
-            disabled={!canGenerate || !!busy || !!blocked}
-            onClick={() => perform('generate')}
-          >
-            {busy.startsWith('Generating')
-              ? 'Generating…'
-              : current
-                ? 'Generate fresh questions'
-                : 'Generate paper'}
+          <Button className="w-full" disabled={!canGenerate || !!busy || !!blocked} onClick={() => perform('generate')}>
+            {busy.startsWith('Generating') ? 'Generating…' : 'Generate paper'}
           </Button>
           {blocked && <p className="text-sm text-content-muted">{blocked}</p>}
+          {unset && (
+            <p className="text-sm text-content-muted">
+              Choose topics for every paper before you save. A mock can’t be changed once it’s saved.
+            </p>
+          )}
         </div>
       </Panel>
       <PanelHeading icon={BookOpen}>All papers</PanelHeading>
@@ -636,17 +562,17 @@ export default function MocksPage() {
       <PageHeader
         className="border-b border-subtle"
         icon={Timer}
-        eyebrow={saved ? 'Mocks / Edit mock' : 'Mocks / Paper setup'}
-        title={saved ? <span className="break-words">{saved.title}</span> : getSubjectLabel(subject.subject)}
+        eyebrow="Mocks / Paper setup"
+        title={getSubjectLabel(subject.subject)}
         description={getSavedSpecLabel(subject)}
         actions={
           <>
             <Button disabled={!!busy} variant="secondary" onClick={leave}>
               All mocks
             </Button>
-            <Button disabled={!valid || !!busy || !dirty} onClick={() => perform('save')}>
+            <Button disabled={!valid || !!busy} onClick={() => perform('save')}>
               <Check className="size-4" />
-              {dirty ? 'Save mock' : 'Saved'}
+              Save mock
             </Button>
           </>
         }
