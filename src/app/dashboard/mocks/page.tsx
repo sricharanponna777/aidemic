@@ -24,6 +24,7 @@ import { Workspace, WorkspaceBody, PanelHeading, Panel, Chip, MonoLabel } from '
 import { getPaperCount, getSubjectLabel, getSavedSpecLabel } from '@/lib/ai/subjectConfig';
 import {
   pendingPaper,
+  outOfOrder,
   allocate,
   durations,
   fixedMarkScheme,
@@ -211,7 +212,7 @@ export default function MocksPage() {
       setActive(mock.papers[0].id);
       setFullSetup(null);
       setView('papers');
-      setNotice('Full mock created. Generate each paper when you are ready to sit it.');
+      setNotice('Full mock created. Sit the papers in order, generating each one when you are ready to sit it.');
     } catch (e) {
       setError(message(e));
     } finally {
@@ -520,6 +521,13 @@ export default function MocksPage() {
   const fixed = fixedMarkScheme(subject, paper.selected);
   const changed = saved?.papers.find((p) => p.id === active);
   const current = changed && sameSettings(changed, paper) ? run : undefined;
+  // The runs saving would keep, as retainRuns does: an edited paper loses its result.
+  const kept: Mock['runs'] = {};
+  for (const p of draft.papers) {
+    const old = saved?.papers.find((o) => o.id === p.id);
+    if (old && saved?.runs[p.id] && sameSettings(old, p)) kept[p.id] = saved.runs[p.id];
+  }
+  const blocked = outOfOrder({ papers: draft.papers, runs: kept }, paper.id);
   const slots = allocate(topics, paper, current?.questionMarks ?? fixed);
   const distribution = new Map<string, number>();
   for (const slot of slots) distribution.set(slot.topic, (distribution.get(slot.topic) ?? 0) + slot.marks);
@@ -593,7 +601,7 @@ export default function MocksPage() {
           <Button
             className="w-full"
             variant={current ? 'secondary' : 'primary'}
-            disabled={!canGenerate || !!busy}
+            disabled={!canGenerate || !!busy || !!blocked}
             onClick={() => perform('generate')}
           >
             {busy.startsWith('Generating')
@@ -602,6 +610,7 @@ export default function MocksPage() {
                 ? 'Generate fresh questions'
                 : 'Generate paper'}
           </Button>
+          {blocked && <p className="text-sm text-content-muted">{blocked}</p>}
         </div>
       </Panel>
       <PanelHeading icon={BookOpen}>All papers</PanelHeading>

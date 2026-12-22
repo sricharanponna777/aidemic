@@ -145,7 +145,9 @@ export function FullMockSetup({
         ))}
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-subtle pt-4">
           <p className="text-sm text-content-muted">
-            {done ? 'Each paper is generated when you open it.' : 'Choose an option for every section first.'}
+            {done
+              ? 'You sit the papers in order. Each one unlocks when the one before it is marked.'
+              : 'Choose an option for every section first.'}
           </p>
           <Button disabled={!done || !title.trim()} onClick={() => create(title.trim(), choices)}>
             Create full mock

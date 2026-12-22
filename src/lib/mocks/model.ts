@@ -65,7 +65,8 @@ export type Report = {
 export type RunView = {
   id: string;
   /** `printed`: being sat on paper, through the printed paper `printedPaperId`. Not pending:
-   *  a sheet can sit on a desk for days without blocking the mock's other papers. */
+   *  a sheet can sit on a desk for days without blocking edits to the mock's other papers,
+   *  though the next paper stays locked until it is marked (`outOfOrder`). */
   state: 'ready' | 'live' | 'locked' | 'marked' | 'unanswered' | 'printed';
   printedPaperId?: string;
   marks: number;
@@ -85,6 +86,24 @@ export function pendingPaper(mock: { papers: Paper[]; runs: Record<string, Pick<
     const state = mock.runs[paper.id]?.state;
     return state === 'live' || state === 'locked';
   });
+}
+/**
+ * Papers are sat in order: each one waits for the paper before it, and the first waits for
+ * none. A paper is done once it has a result, marked or submitted blank. A printed sheet is
+ * done only once it is uploaded and marked, because printing shows every question: counting
+ * it would let a student print the whole mock at once. Returns why `paperId` cannot be
+ * generated, started or printed yet, or null when it can.
+ */
+export function outOfOrder(
+  mock: { papers: Pick<Paper, 'id' | 'name'>[]; runs: Record<string, Pick<RunView, 'state'>> },
+  paperId: string
+) {
+  const before = mock.papers[mock.papers.findIndex((p) => p.id === paperId) - 1];
+  const state = before && mock.runs[before.id]?.state;
+  if (!before || state === 'marked' || state === 'unanswered') return null;
+  return state === 'printed'
+    ? 'Upload your answers to ' + before.name + ' and have them marked to unlock this paper.'
+    : 'Finish ' + before.name + ' to unlock this paper.';
 }
 export const durations = [30, 45, 60, 90];
 /** "1 hour 45 minutes", the way a real paper's cover states its time allowed. */

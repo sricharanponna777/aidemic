@@ -317,6 +317,57 @@ it('discards a printed paper the mock could not record, and a mock paper whose s
   expect(((await unlinked.json()) as Mock).runs).toEqual({});
 });
 
+it('refuses to generate, start or print a paper until the paper before it is marked', async () => {
+  const owner = crypto.randomUUID();
+  const one = { ...newPaper(1), selected: ['urban'], totalMarks: 1 };
+  const two = { ...newPaper(2), selected: ['urban'], totalMarks: 1 };
+  const runId = crypto.randomUUID();
+  const mockId = crypto.randomUUID();
+  const ready = (id: string) => ({
+    id,
+    attemptId: crypto.randomUUID(),
+    course: { id: 'course', subject: 'geography', exam_type: 'gcse', exam_board: 'aqa' },
+    state: 'ready',
+    deadline: 0,
+    seconds: 0,
+    source: '',
+    answers: [''],
+    questions: [{ curriculumId: 'urban', questionType: 'open', question: 'Name a city.', marks: 1, options: [] }],
+  });
+  const tables: Record<string, Record<string, unknown>[]> = {
+    user_profiles: [{ id: owner, role: 'student' }],
+    timed_mocks: [
+      { id: mockId, user_id: owner, title: 'Summer', version: 1, papers: [one, two], runs: { [two.id]: ready(runId) } },
+    ],
+  };
+  f.db.auth.getUser.mockResolvedValue({ data: { user: { id: owner } } });
+  f.db.from.mockImplementation(memoryTables(tables));
+  const post = async (body: object) => {
+    const response = await POST(new Request('http://localhost/api/mocks', { method: 'POST', body: JSON.stringify(body) }));
+    return { status: response.status, body: await response.json() };
+  };
+
+  for (const action of ['generate', 'start', 'print']) {
+    const refused = await post({ action, id: mockId, version: 1, paperId: two.id, runId });
+    expect(refused).toEqual({ status: 409, body: { error: 'Finish Paper 1 to unlock this paper.' } });
+  }
+  expect(tables.printed_papers ?? []).toEqual([]);
+  expect(tables.timed_mocks[0]).toMatchObject({ version: 1, runs: { [two.id]: { state: 'ready' } } });
+
+  // A sheet of Paper 1 waiting to be uploaded keeps Paper 2 locked.
+  const runs = tables.timed_mocks[0].runs as Record<string, unknown>;
+  runs[one.id] = { ...ready(crypto.randomUUID()), state: 'printed', printedPaperId: crypto.randomUUID() };
+  tables.printed_papers = [{ id: (runs[one.id] as { printedPaperId: string }).printedPaperId, user_id: owner, status: 'printed' }];
+  const waiting = await post({ action: 'start', id: mockId, version: 1, paperId: two.id, runId });
+  expect(waiting.status).toBe(409);
+  expect(waiting.body.error).toMatch(/^Upload your answers to Paper 1/);
+
+  runs[one.id] = { ...ready(crypto.randomUUID()), state: 'marked' };
+  const started = await post({ action: 'start', id: mockId, version: 1, paperId: two.id, runId });
+  expect(started.status).toBe(200);
+  expect((started.body as Mock).runs[two.id].state).toBe('live');
+});
+
 it('builds a full mock from the real papers, keeps its papers fixed and refuses one its syllabus has outgrown', async () => {
   const owner = crypto.randomUUID();
   const specId = crypto.randomUUID();

@@ -10,6 +10,8 @@ import {
   maxTotalMarks,
   MAX_TOTAL,
   timeAllowed,
+  outOfOrder,
+  type RunView,
 } from './model';
 import { transition, studentView, retainRuns, type StoredMock, type Run } from './server';
 import { specifications } from '@/lib/ai/subjectConfig';
@@ -206,6 +208,24 @@ describe('timed attempts', () => {
     const view = studentView(m).runs[two.id];
     expect(view).toMatchObject({ state: 'printed', printedPaperId: 'sheet' });
     expect(JSON.stringify(view)).not.toMatch(/secret|correctOption|internal|markScheme/);
+  });
+  it('opens each paper only once the paper before it has a result', () => {
+    const one = newPaper(1);
+    const papers = [one, two, three];
+    const at = (states: Record<string, RunView['state']>) => {
+      const runs = Object.fromEntries(Object.entries(states).map(([id, state]) => [id, { state }]));
+      return papers.map((p) => outOfOrder({ papers, runs }, p.id));
+    };
+    expect(at({})).toEqual([null, 'Finish Paper 1 to unlock this paper.', 'Finish Paper 2 to unlock this paper.']);
+    for (const state of ['ready', 'live', 'locked'] as const)
+      expect(at({ [one.id]: state })[1]).toBe('Finish Paper 1 to unlock this paper.');
+    // Printing shows every question, so a sheet on the desk does not count until it is marked.
+    expect(at({ [one.id]: 'printed' })[1]).toMatch(/^Upload your answers to Paper 1/);
+    expect(at({ [one.id]: 'marked' })).toEqual([null, null, 'Finish Paper 2 to unlock this paper.']);
+    // A paper submitted blank is finished too.
+    expect(at({ [one.id]: 'marked', [two.id]: 'unanswered' })).toEqual([null, null, null]);
+    // Each paper waits only for the one before it: re-sitting Paper 1 does not relock Paper 3.
+    expect(at({ [one.id]: 'ready', [two.id]: 'marked' })[2]).toBeNull();
   });
   it('states the time allowed the way a paper does', () => {
     expect([45, 60, 90, 105, 135, 150].map(timeAllowed)).toEqual([

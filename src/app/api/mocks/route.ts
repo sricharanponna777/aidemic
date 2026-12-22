@@ -1,7 +1,7 @@
 import { createClient } from '@/lib/supabase-server';
 import { readExamBody } from '@/lib/ai/readExamBody';
 import { createAdminClient } from '@/lib/supabase-admin';
-import { parsePapers, pendingPaper, uuid } from '@/lib/mocks/model';
+import { outOfOrder, parsePapers, pendingPaper, uuid } from '@/lib/mocks/model';
 import {
   courseTopics,
   loadMock,
@@ -136,6 +136,10 @@ async function handle(request: Request) {
       const paper = mock.papers.find((p) => p.id === paperId);
       if (!paper) throw new MockError('Paper not found.', 404);
       const run = mock.runs[paper.id];
+      if (action === 'generate' || action === 'start' || action === 'print') {
+        const reason = outOfOrder(mock, paper.id);
+        if (reason) throw new MockError(reason, 409);
+      }
       if (action === 'generate' && mock.kind === 'full') {
         const { topics, course } = await courseTopics(db, user.id, mock.student_subject_id);
         const resolved = resolveFullMock(course, topics);
