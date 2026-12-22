@@ -26,8 +26,9 @@ const PREFIX = 'aidemic-ai-cache:';
  * served the old answer. Entries under an earlier version are never read; they
  * go first when storage fills, and on sign-out.
  * 2: the December 2026 marking fixes (each answer marked against its own question).
+ * 3: low-effort answers ("idk", keyboard mash) marked as blank.
  */
-const CACHE_VERSION = 2;
+const CACHE_VERSION = 3;
 
 type Entry = { savedAt: number; value: unknown };
 

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { findSkippedQuestions, indexMarkedAnswers, markingGroups, mergeGroupReports, mergeMarkingReports } from './route';
+import { findSkippedQuestions, indexMarkedAnswers, markingGroups, mergeGroupReports, mergeMarkingReports, normalizePayload } from './route';
 
 // The route imports server-only modules at load time; none of them are touched
 // by the pure helper under test.
@@ -127,5 +127,18 @@ describe('mergeGroupReports', () => {
     );
     expect(merged.summary).toBe('Definitions were secure. Explanations lacked a linked reason.');
     expect(merged.gradeBoostAdvice).toEqual(['Learn the equation.', 'Link each point to the question.', 'Use units.', 'Practise six-markers.']);
+  });
+});
+
+describe('normalizePayload', () => {
+  const open = { questionType: 'open', question: 'Explain osmosis.', marks: 2, markScheme: ['Water moves'] };
+  const mcq = { questionType: 'mcq', question: 'Pick one.', marks: 1, options: ['Yes', 'No'], correctOption: 'A' };
+
+  it('marks a low-effort answer as the blank it is, and leaves real answers alone', () => {
+    const payload = normalizePayload({
+      questions: [open, open, mcq, open],
+      answers: ['<p>idk</p>', 'Water moves across a membrane', 'A', 'asdfghjkl'],
+    } as Parameters<typeof normalizePayload>[0]);
+    expect(payload.answers).toEqual(['', 'Water moves across a membrane', 'A', '']);
   });
 });

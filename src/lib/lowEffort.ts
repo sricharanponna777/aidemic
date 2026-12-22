@@ -1,0 +1,95 @@
+import { answerToText } from '@/lib/richText';
+
+/**
+ * Answers that are not an attempt at the question: "idk", "no idea lol", "???",
+ * keyboard mash. Submitting one is refused on every answering page, and
+ * mark-answers blanks any that still arrive (a timed mock's auto-submit cannot be
+ * refused), so they score 0 like an empty box and never reach the marker.
+ *
+ * Deliberately conservative: refusing a real answer is worse than letting junk
+ * through. The mash rules only read words typed all in lowercase with no digit in
+ * the answer, so formulae (MgCl2, NaCl), acronyms (CCTV) and maths are never
+ * caught, and a non-answer phrase only counts when it is the whole answer, so
+ * "not sure, but it's osmosis" is a real attempt.
+ */
+
+/** Marked by code against a key, so a letter or a plotted point is never junk. */
+const CODE_MARKED = new Set(['mcq', 'plot', 'diagram']);
+
+const NON_ANSWERS = new Set([
+  'idk', 'idek', 'dk', 'dunno', 'i dunno', 'idc',
+  'dont know', 'i dont know', 'do not know', 'i do not know', 'dont really know', 'i dont really know',
+  'no idea', 'i have no idea', 'i got no idea', 'not sure', 'im not sure', 'i am not sure',
+  'no clue', 'i have no clue', 'not a clue', 'havent a clue', 'i havent a clue',
+  'forgot', 'i forgot', 'cant remember', 'i cant remember', 'dont remember', 'i dont remember',
+  'dont care', 'i dont care', 'whatever', 'no answer',
+]);
+
+/** Said around a non-answer ("idk sorry", "no idea lol"), never an answer on their own. */
+const FILLER = new Set([
+  'sorry', 'soz', 'lol', 'lmao', 'lmfao', 'tbh', 'honestly', 'really', 'literally', 'genuinely',
+  'um', 'umm', 'uh', 'uhh', 'er', 'erm', 'bro', 'sir', 'miss',
+]);
+const LAUGH_OR_HUM = /^(?:(?:ha)+h?|(?:he)+h?|(?:lo)+l|h+m+|u+m+|e+r+m*)$/;
+
+const KEYBOARD_ROWS = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'];
+const KEYBOARD_RUNS = [...KEYBOARD_ROWS, ...KEYBOARD_ROWS.map((row) => [...row].reverse().join(''))];
+
+const isFiller = (word: string) => FILLER.has(word) || LAUGH_OR_HUM.test(word);
+
+/** A lowercase word that is keyboard mash: "aaaa", "sdkjfh", "qwerty", "hjkd". */
+const isMash = (word: string) =>
+  /(.)\1\1/.test(word) ||
+  /[^aeiouy]{6}/.test(word) ||
+  (word.length >= 4 && !/[aeiouy]/.test(word)) ||
+  (word.length >= 4 && KEYBOARD_RUNS.some((run) => run.includes(word)));
+
+export function isLowEffortAnswer(answer: string): boolean {
+  const text = answerToText(answer).trim();
+  if (!text) return false;
+  if (!/[\p{L}\p{N}]/u.test(text)) return true;
+
+  const phrase = text
+    .toLowerCase()
+    .replace(/[’']/g, '')
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .split(/\s+/)
+    .filter((word) => word && !isFiller(word))
+    .filter((word, index, words) => word !== words[index - 1])
+    .join(' ');
+  if (!phrase || NON_ANSWERS.has(phrase)) return true;
+
+  if (/\p{N}/u.test(text)) return false;
+  const words = text
+    .replace(/\\[a-zA-Z]+/g, ' ')
+    .replace(/[’']/g, '')
+    .split(/[^\p{L}]+/u)
+    .filter(Boolean);
+  return (
+    words.length > 0 &&
+    words.every((word) => {
+      const lower = word.toLowerCase();
+      if (isFiller(lower) || NON_ANSWERS.has(lower)) return true;
+      return word === lower && isMash(word);
+    })
+  );
+}
+
+/** Indices of the answers to model-marked questions that are not a real attempt. */
+export function findLowEffortAnswers(questions: { questionType?: string }[], answers: string[]): number[] {
+  return questions.flatMap((question, index) =>
+    !CODE_MARKED.has(question.questionType ?? '') && isLowEffortAnswer(answers[index] ?? '') ? [index] : []
+  );
+}
+
+/** What a student is told when submitting is refused. */
+export function lowEffortMessage(indices: number[]): string {
+  const numbers = indices.map((index) => index + 1);
+  const list =
+    numbers.length === 1
+      ? String(numbers[0])
+      : `${numbers.slice(0, -1).join(', ')} and ${numbers[numbers.length - 1]}`;
+  return numbers.length === 1
+    ? `Question ${list} doesn't look like a real answer. Write an answer, or clear it to leave it blank.`
+    : `Questions ${list} don't look like real answers. Write an answer, or clear them to leave them blank.`;
+}

@@ -13,6 +13,7 @@ import { PlotAnswerInput } from '@/components/plot/PlotAnswerInput';
 import { DiagramAnswerInput } from '@/components/diagram/DiagramAnswerInput';
 import { useAuth } from '@/hooks/useAuth';
 import { PageLoader } from '@/components/PageLoader';
+import { findLowEffortAnswers, lowEffortMessage } from '@/lib/lowEffort';
 import type { DiagramSpec, DiagramTemplateSelection, PlotSpec } from '@/types';
 // GAMIFICATION PAUSED: import { announceXp } from '@/lib/gamification/client';
 
@@ -122,6 +123,11 @@ export default function TakeAssignmentPage() {
     const answeredCount = answers.filter((a) => a.trim().length > 0).length;
     if (answeredCount === 0) {
       setError('Answer at least one question before submitting.');
+      return;
+    }
+    const lowEffort = findLowEffortAnswers(assignment.questions_payload ?? [], answers);
+    if (lowEffort.length > 0) {
+      setError(lowEffortMessage(lowEffort));
       return;
     }
 

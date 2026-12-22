@@ -48,6 +48,7 @@ import { getCreationOptionChoices, getCreationOptionLabel, getPaperOptions, isSu
 import { getTopicRelevanceError } from '@/lib/ai/topicRelevance';
 import { gradeBadgeTone } from '@/lib/gradeTone';
 import { isDiagramCompletionTopic } from '@/lib/ai/text';
+import { findLowEffortAnswers, lowEffortMessage } from '@/lib/lowEffort';
 import type { DiagramSpec, DiagramTemplateSelection, PaperSummary, PlotSpec } from '@/types';
 // GAMIFICATION PAUSED: import { announceXp } from '@/lib/gamification/client';
 
@@ -726,20 +727,26 @@ export default function AIQuestionsPage() {
   // Single flight: the mock's deadline auto-submit and a last-second click on Mark could both
   // start, marking the attempt twice -- two model calls and two attempt rows.
   const markingRef = useRef(false);
-  const handleMarkAnswers = async () => {
+  const handleMarkAnswers = async (auto = false) => {
     if (markingRef.current) return;
     markingRef.current = true;
     try {
-      await markOnce();
+      await markOnce(auto);
     } finally {
       markingRef.current = false;
     }
   };
 
-  const markOnce = async () => {
+  const markOnce = async (auto: boolean) => {
     if (!inPractice) return;
     if (answeredCount === 0) {
       setStatus({ tone: 'error', text: 'Write at least one answer before marking the attempt.' });
+      return;
+    }
+    // The deadline's auto-submit goes through regardless; the server marks these as blank.
+    const lowEffort = findLowEffortAnswers(questions, answers);
+    if (lowEffort.length > 0 && !auto) {
+      setStatus({ tone: 'error', text: lowEffortMessage(lowEffort) });
       return;
     }
 
@@ -882,7 +889,7 @@ export default function AIQuestionsPage() {
       setTimeRemainingSeconds(Math.max(0, remaining));
       if (remaining <= 0 && !hasAutoSubmittedRef.current) {
         hasAutoSubmittedRef.current = true;
-        void handleMarkAnswersRef.current();
+        void handleMarkAnswersRef.current(true);
       }
     };
     const interval = window.setInterval(tick, 1000);
@@ -1518,7 +1525,7 @@ export default function AIQuestionsPage() {
               <p className="font-mono text-xs text-content-subtle max-sm:hidden">
                 {answeredCount} of {questions.length} answered
               </p>
-              <button type="button" onClick={handleMarkAnswers} disabled={isMarking || answeredCount === 0} className={buttonStyles({ variant: 'primary' })}>
+              <button type="button" onClick={() => void handleMarkAnswers()} disabled={isMarking || answeredCount === 0} className={buttonStyles({ variant: 'primary' })}>
                 <ClipboardCheck className="h-4 w-4" />
                 {isMarking ? 'Marking...' : 'Mark full attempt'}
               </button>

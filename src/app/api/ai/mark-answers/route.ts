@@ -31,6 +31,7 @@ import { normalizePlotSpec } from '@/lib/ai/plotSpec';
 import { normalizeDiagramTemplateSelection, resolveDiagramSpec } from '@/lib/ai/diagramTemplate';
 import { safe, sanitizeFigureUrl, txt } from '@/lib/ai/text';
 import { answerToText } from '@/lib/richText';
+import { findLowEffortAnswers } from '@/lib/lowEffort';
 import {
   normalizeBoard,
   normalizeExamType,
@@ -329,7 +330,7 @@ const normalizeQuestion = (value: unknown, subject: string): MarkingQuestion | n
   return normalized;
 };
 
-const normalizePayload = (raw: MarkAnswersPayload) => {
+export const normalizePayload = (raw: MarkAnswersPayload) => {
   const subject = txt(typeof raw.subject === 'string' ? raw.subject.toLowerCase() : '', 60);
   const rawAnswers = Array.isArray(raw.answers) ? raw.answers : [];
   // Each answer is paired with its question by original position BEFORE any question is
@@ -342,7 +343,11 @@ const normalizePayload = (raw: MarkAnswersPayload) => {
   const questions = pairs.map((pair) => pair.question);
   // Typed answers arrive as editor HTML; the marker reads markdown + LaTeX, and safe() would
   // strip the maths nodes outright.
-  const answers = pairs.map((pair) => txt(safe(answerToText(String(pair.answer || ''))), MAX_ANSWER_CHARS));
+  const typed = pairs.map((pair) => txt(safe(answerToText(String(pair.answer || ''))), MAX_ANSWER_CHARS));
+  // "idk" or keyboard mash is no attempt. Every page refuses to submit one, but a timed
+  // mock's auto-submit cannot be refused, so any that arrive are marked as the blank they are.
+  const lowEffort = new Set(findLowEffortAnswers(questions, typed));
+  const answers = typed.map((answer, index) => (lowEffort.has(index) ? '' : answer));
 
   return {
     topic: txt(raw.topic || '', 200),

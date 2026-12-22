@@ -6,6 +6,7 @@ import { PageHeader } from '@/components/ui/feedback';
 import { MathAnswerEditor } from '@/components/MathAnswerEditor';
 import { MarkdownContent } from '@/components/MarkdownContent';
 import { answerToText } from '@/lib/richText';
+import { findLowEffortAnswers, lowEffortMessage } from '@/lib/lowEffort';
 import type { Mock, Paper } from '@/lib/mocks/model';
 import { message, readMock, request, send } from './client';
 
@@ -204,6 +205,12 @@ export function Sitting({
                 className="w-full"
                 disabled={!count}
                 onClick={() => {
+                  const lowEffort = findLowEffortAnswers(run.questions, edits.current);
+                  if (lowEffort.length > 0) {
+                    setError(lowEffortMessage(lowEffort));
+                    setIndex(lowEffort[0]);
+                    return;
+                  }
                   if (
                     window.confirm(
                       'Submit now? ' +
