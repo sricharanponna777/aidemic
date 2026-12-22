@@ -84,7 +84,8 @@ export async function POST(request: Request) {
   }
 }
 
-/** Papers that have not been marked yet -- the "waiting for you" tray. */
+/** Practice papers that have not been marked yet -- Smart Practice's "waiting for you" tray.
+ *  A mock's sheet is left out: it is reached from its mock, under Mocks. */
 export async function GET() {
   try {
     const supabase = await createClient();
@@ -96,6 +97,7 @@ export async function GET() {
       .from('printed_papers')
       .select('id, paper_code, subject, topic, exam_board, exam_type, status, questions_payload, created_at, printed_paper_pages(id)')
       .eq('user_id', authData.user.id)
+      .is('timed_mock_id', null)
       .neq('status', 'marked')
       .order('created_at', { ascending: false })
       .limit(20);

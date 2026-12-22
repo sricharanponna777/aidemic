@@ -6,7 +6,7 @@ import { ClipboardList, Loader2, Radar } from 'lucide-react';
 import { buttonStyles } from '@/components/ui/button';
 import { PageHeader } from '@/components/ui/feedback';
 import { Alert } from '@/components/ui/field';
-import { Chip, Meter, MonoLabel, Panel, PanelHeading, StatusBar, Workspace, WorkspaceBody } from '@/components/ui/telemetry';
+import { Chip, Meter, MonoLabel, Panel, PanelHeading, QuestionNumber, StatusBar, Workspace, WorkspaceBody } from '@/components/ui/telemetry';
 import { MarkdownContent } from '@/components/MarkdownContent';
 import { MathAnswerEditor } from '@/components/MathAnswerEditor';
 import { PlotAnswerInput } from '@/components/plot/PlotAnswerInput';
@@ -286,7 +286,7 @@ export default function TakeAssignmentPage() {
             return (
               <article key={index} className="rounded-lg border border-subtle bg-surface p-5">
                 <div className="mb-2 flex flex-wrap items-center gap-2">
-                  <MonoLabel className="mr-1">Question {String(index + 1).padStart(2, '0')}</MonoLabel>
+                  <QuestionNumber number={index + 1} className="mr-1" />
                   <Chip tone="inverse">{question.marks} marks</Chip>
                 </div>
                 <MarkdownContent content={question.question} />

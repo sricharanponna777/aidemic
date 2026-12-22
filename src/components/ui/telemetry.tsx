@@ -16,6 +16,17 @@ export function MonoLabel({ children, className = '' }: { children: ReactNode; c
   );
 }
 
+/** A question's number, set large and dark so a student finds their place at a glance --
+ *  on screen and on the printed sheet alike. `of` adds a muted "of N". */
+export function QuestionNumber({ number, of, className = '' }: { number: number; of?: number; className?: string }) {
+  return (
+    <span className={`inline-flex items-baseline gap-1.5 text-lg font-bold leading-tight text-content ${className}`.trim()}>
+      Question {number}
+      {of ? <span className="text-sm font-medium text-content-subtle">of {of}</span> : null}
+    </span>
+  );
+}
+
 export type ChipTone = 'neutral' | 'inverse' | 'success' | 'warning' | 'danger' | 'xp';
 
 const CHIP_TONES: Record<ChipTone, string> = {

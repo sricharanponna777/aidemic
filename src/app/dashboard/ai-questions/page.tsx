@@ -28,7 +28,7 @@ import { TopicInput } from '@/components/TopicInput';
 import { buttonStyles } from '@/components/ui/button';
 import { PageHeader } from '@/components/ui/feedback';
 import { fieldStyles } from '@/components/ui/field';
-import { Chip, Meter, MonoLabel, Panel, PanelHeading, Stat, StatusBar, Workspace, WorkspaceBody } from '@/components/ui/telemetry';
+import { Chip, Meter, MonoLabel, Panel, PanelHeading, QuestionNumber, Stat, StatusBar, Workspace, WorkspaceBody } from '@/components/ui/telemetry';
 import { useAuth } from '@/hooks/useAuth';
 import { useGenerationJob, type GenerationJobRow } from '@/hooks/useGenerationJob';
 import { useUserSubjects } from '@/hooks/useUserSubjects';
@@ -1416,7 +1416,7 @@ export default function AIQuestionsPage() {
             {questions.map((question, index) => (
               <article key={`${question.marks}-${index}`} className="rounded-lg border border-subtle bg-surface p-5">
                 <div className="flex flex-wrap items-center gap-2">
-                  <MonoLabel className="mr-1">Question {String(index + 1).padStart(2, '0')}</MonoLabel>
+                  <QuestionNumber number={index + 1} className="mr-1" />
                   <Chip tone="inverse">{question.marks} marks</Chip>
                   <Chip>{question.commandWord}</Chip>
                   {question.questionType === 'mcq' ? <Chip>MCQ</Chip> : null}
@@ -1542,7 +1542,7 @@ export default function AIQuestionsPage() {
                 <article key={marked.questionIndex} className="rounded-lg border border-subtle bg-surface p-5">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex flex-wrap items-center gap-2">
-                      <MonoLabel className="mr-1">Question {String(marked.questionIndex + 1).padStart(2, '0')}</MonoLabel>
+                      <QuestionNumber number={marked.questionIndex + 1} className="mr-1" />
                       <Chip>{question.commandWord}</Chip>
                       {question.questionType === 'mcq' ? <Chip>MCQ</Chip> : null}
                     </div>

@@ -3,6 +3,7 @@ import { FileText, Lock, Printer, Timer } from 'lucide-react';
 import { Button, buttonStyles } from '@/components/ui/button';
 import { Chip } from '@/components/ui/telemetry';
 import { outOfOrder, type Mock } from '@/lib/mocks/model';
+import { paperPath } from '@/lib/papers/constants';
 
 export function MockPapers({
   mock,
@@ -64,7 +65,7 @@ export function MockPapers({
                   </Button>
                 </div>
               ) : printed && run.printedPaperId ? (
-                <Link href={'/dashboard/ai-questions/paper/' + run.printedPaperId} className={buttonStyles()}>
+                <Link href={paperPath(run.printedPaperId, true)} className={buttonStyles()}>
                   <FileText className="size-4" /> Continue on paper
                 </Link>
               ) : run ? (

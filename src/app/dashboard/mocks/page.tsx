@@ -37,6 +37,7 @@ import {
   type Summary,
 } from '@/lib/mocks/model';
 import { fullMockStatus } from '@/lib/mocks/realPapers';
+import { paperPath } from '@/lib/papers/constants';
 import type { FullTemplate } from '@/lib/mocks/full';
 import { Syllabus } from './Syllabus';
 import { FullMockSetup } from './FullMockSetup';
@@ -215,7 +216,7 @@ export default function MocksPage() {
       }
       const sheet = action === 'print' ? mock.runs[paperId]?.printedPaperId : undefined;
       if (sheet) {
-        router.push('/dashboard/ai-questions/paper/' + sheet);
+        router.push(paperPath(sheet, true));
         return;
       }
       setView('papers');

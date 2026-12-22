@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Clock, ChevronLeft, ChevronRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Chip, Meter, Workspace, WorkspaceBody, PanelHeading, Panel } from '@/components/ui/telemetry';
+import { Chip, Meter, Workspace, WorkspaceBody, PanelHeading, Panel, QuestionNumber } from '@/components/ui/telemetry';
 import { PageHeader } from '@/components/ui/feedback';
 import { MathAnswerEditor } from '@/components/MathAnswerEditor';
 import { MarkdownContent } from '@/components/MarkdownContent';
@@ -226,9 +226,12 @@ export function Sitting({
                 <MarkdownContent className="mt-4" content={run.source} />
               </details>
             )}
-            <PanelHeading aside={<Chip>{question.marks} marks</Chip>}>
-              Question {index + 1} of {answers.length}
-            </PanelHeading>
+            <div className="flex items-center justify-between gap-2">
+              <h2>
+                <QuestionNumber number={index + 1} of={answers.length} />
+              </h2>
+              <Chip>{question.marks} marks</Chip>
+            </div>
             <MarkdownContent className="text-lg font-semibold" content={question.question} />
             {question.questionType === 'mcq' ? (
               question.options.map((option, i) => {
@@ -310,15 +313,14 @@ export function Results({ mock, paper, back }: { mock: Mock; paper: Paper; back:
               const q = run.questions[a.questionIndex];
               return (
                 <Panel key={a.questionIndex} className="space-y-3">
-                  <PanelHeading
-                    aside={
-                      <Chip>
-                        {a.marksAwarded} / {a.maxMarks}
-                      </Chip>
-                    }
-                  >
-                    Question {a.questionIndex + 1}
-                  </PanelHeading>
+                  <div className="flex items-center justify-between gap-2">
+                    <h2>
+                      <QuestionNumber number={a.questionIndex + 1} />
+                    </h2>
+                    <Chip>
+                      {a.marksAwarded} / {a.maxMarks}
+                    </Chip>
+                  </div>
                   <MarkdownContent className="font-semibold" content={q.question} />
                   {q.options.map((opt, i) => (
                     <MarkdownContent key={i} content={'ABCD'[i] + '. ' + opt} />

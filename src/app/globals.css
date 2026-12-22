@@ -586,7 +586,8 @@ h3 {
 }
 
 /* ==========================================================================
-   Print — the paper arc of the loop (/dashboard/ai-questions/paper/[id]).
+   Print — the paper arc of the loop (/dashboard/ai-questions/paper/[id], and
+   /dashboard/mocks/paper/[id] for a mock's sheet).
    A student prints a generated paper, writes on it by hand, then photographs
    it. Everything here exists so what comes out of the printer is an exam
    paper rather than a screenshot of the app.
