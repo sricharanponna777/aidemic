@@ -15,6 +15,7 @@
     "test:e2e:report": "playwright show-report",
     "backfill:mastery": "bun run scripts/backfill-mastery.ts",
     "reset:user": "bun --env-file=.env.local run scripts/reset-user-data.ts",
+    "reset:all": "bun --env-file=.env.local run scripts/reset-all-user-data.ts",
     "seed:schools": "bun --env-file=.env.local run scripts/seed-uk-schools.ts",
     "build:set-texts": "bun run scripts/build-set-texts.ts"
   },
