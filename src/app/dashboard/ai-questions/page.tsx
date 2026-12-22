@@ -242,24 +242,27 @@ function ssWrite(key: string, value: unknown) {
   } catch {}
 }
 
-// A "Practice this topic" action elsewhere in the app (e.g. the dashboard's weak-topic
-// recommendation) can link here with ?subjectId=...&topic=... to jump straight into a
-// pre-filled practice setup. Read once via lazy useState initializers below, so the
-// deep link overrides whatever was restored from sessionStorage without needing an effect.
-function readDeepLinkParams(): { subjectId: string; topic: string; subtopic: string } {
+// A "Practise this" action on a weak spot elsewhere in the app links here with
+// ?subtopicId=... (a gap the Learning Spine filed) or ?subjectId=...&weakness=... (a
+// marking tag). The topic field accepts only the course's seeded topics, so the weak
+// spot is placed on its topic and subtopic rows by /api/ai/resolve-weak-spot rather
+// than pasted in. Read via lazy useState initializers below, so the deep link
+// overrides whatever was restored from sessionStorage.
+type DeepLink = { subjectId: string; weakness: string; subtopicId: string };
+function readDeepLinkParams(): DeepLink {
   try {
     const params = new URLSearchParams(window.location.search);
     return {
       subjectId: params.get('subjectId') || '',
-      topic: params.get('topic') || '',
-      // Daily Review sends this when the Learning Spine identified the gap at
-      // subtopic level, so practice starts on the exact weak subtopic.
-      subtopic: params.get('subtopic') || '',
+      weakness: params.get('weakness') || '',
+      subtopicId: params.get('subtopicId') || '',
     };
   } catch {
-    return { subjectId: '', topic: '', subtopic: '' };
+    return { subjectId: '', weakness: '', subtopicId: '' };
   }
 }
+const isWeakSpotLink = (link: DeepLink) => !!(link.weakness || link.subtopicId);
+const isDeepLink = (link: DeepLink) => !!link.subjectId || isWeakSpotLink(link);
 
 const formatCountdown = (seconds: number) => {
   const safeSeconds = Math.max(0, seconds);
@@ -301,29 +304,30 @@ export default function AIQuestionsPage() {
   const [form, setForm] = useState<AIGenerateForm>(() => {
     const deepLink = readDeepLinkParams();
     const base = ssRead<AIGenerateForm>(SS_FORM, defaultForm);
-    return deepLink.topic
-      ? { ...base, topic: deepLink.topic, subtopic: deepLink.subtopic }
-      : base;
+    // The weak spot's topic and subtopic are filled in once resolved, below.
+    return isWeakSpotLink(deepLink) ? { ...base, topic: '', subtopic: '' } : base;
   });
-  const [status, setStatus] = useState<StatusMessage | null>(null);
+  const [status, setStatus] = useState<StatusMessage | null>(() =>
+    isWeakSpotLink(readDeepLinkParams()) ? { tone: 'info', text: 'Finding this weak spot in your course…' } : null
+  );
   const [isGenerating, setIsGenerating] = useState(false);
   const job = useGenerationJob<QuestionJobRow>({ table: 'question_generation_jobs', columns: JOB_COLUMNS });
   const [isMarking, setIsMarking] = useState(false);
   const [questions, setQuestions] = useState<ExamQuestion[]>(() => {
     const deepLink = readDeepLinkParams();
-    return deepLink.subjectId || deepLink.topic ? [] : ssRead<ExamQuestion[]>(SS_QUESTIONS, []);
+    return isDeepLink(deepLink) ? [] : ssRead<ExamQuestion[]>(SS_QUESTIONS, []);
   });
   const [answers, setAnswers] = useState<string[]>(() => {
     const deepLink = readDeepLinkParams();
-    return deepLink.subjectId || deepLink.topic ? [] : ssRead<string[]>(SS_ANSWERS, []);
+    return isDeepLink(deepLink) ? [] : ssRead<string[]>(SS_ANSWERS, []);
   });
   const [sourceMaterial, setSourceMaterial] = useState(() => {
     const deepLink = readDeepLinkParams();
-    return deepLink.subjectId || deepLink.topic ? '' : ssRead(SS_SOURCE, '');
+    return isDeepLink(deepLink) ? '' : ssRead(SS_SOURCE, '');
   });
   const [report, setReport] = useState<MarkingReport | null>(() => {
     const deepLink = readDeepLinkParams();
-    return deepLink.subjectId || deepLink.topic ? null : ssRead<MarkingReport | null>(SS_REPORT, null);
+    return isDeepLink(deepLink) ? null : ssRead<MarkingReport | null>(SS_REPORT, null);
   });
   const { subjects: userSubjects, isLoading: subjectsLoading, error: subjectsError } = useUserSubjects();
   const [selectedSubjectId, setSelectedSubjectId] = useState(() => {
@@ -332,7 +336,7 @@ export default function AIQuestionsPage() {
   });
   const [sessionMeta, setSessionMeta] = useState<SessionMeta | null>(() => {
     const deepLink = readDeepLinkParams();
-    return deepLink.subjectId || deepLink.topic ? null : ssRead<SessionMeta | null>(SS_SESSION_META, null);
+    return isDeepLink(deepLink) ? null : ssRead<SessionMeta | null>(SS_SESSION_META, null);
   });
   const [isMockExam, setIsMockExam] = useState(() => ssRead<boolean>(SS_MOCK_MODE, false));
   // Paper mode is a property of the generation, not of the session: it decides
@@ -347,8 +351,47 @@ export default function AIQuestionsPage() {
 
   useEffect(() => {
     const deepLink = readDeepLinkParams();
-    if (deepLink.subjectId || deepLink.topic) router.replace('/dashboard/ai-questions');
+    if (isDeepLink(deepLink)) router.replace('/dashboard/ai-questions');
   }, [router]);
+
+  // Captured once: the effect above clears the query string straight after mount.
+  const [weakSpotLink] = useState(readDeepLinkParams);
+  useEffect(() => {
+    if (!isWeakSpotLink(weakSpotLink)) return;
+    const { subjectId, weakness, subtopicId } = weakSpotLink;
+    let cancelled = false;
+    const notFound = () =>
+      setStatus({
+        tone: 'warning',
+        text:
+          (weakness ? `“${weakness}” could not be matched` : 'This weak spot could not be matched') +
+          ' to a topic in your course. Choose a topic, or leave it blank to practise the whole course.',
+      });
+    fetch('/api/ai/resolve-weak-spot', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(subtopicId ? { subtopicId } : { subjectId, weakness }),
+    })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((found: { subjectId: string | null; topic: string | null; subtopic: string | null } | null) => {
+        if (cancelled) return;
+        // Without the course it belongs to, a topic would only be refused by the field.
+        if (!found?.subjectId || !found.topic) return notFound();
+        const { topic, subtopic } = found;
+        setSelectedSubjectId(found.subjectId);
+        setForm((prev) => ({ ...prev, topic, subtopic: subtopic ?? '' }));
+        setStatus({
+          tone: 'info',
+          text: (subtopic ? 'Topic and subtopic set' : 'Topic set') + ' from your weak spot' + (weakness ? ` “${weakness}”.` : '.'),
+        });
+      })
+      .catch(() => {
+        if (!cancelled) notFound();
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [weakSpotLink]);
 
   useEffect(() => {
     let cancelled = false;

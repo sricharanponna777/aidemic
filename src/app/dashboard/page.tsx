@@ -535,7 +535,7 @@ export default function Dashboard() {
     const subject = subjectLookup.find((s) => weakness.subjects.includes(s.subject));
     const params = new URLSearchParams();
     if (subject) params.set("subjectId", subject.id);
-    params.set("topic", weakness.tag);
+    params.set("weakness", weakness.tag);
     router.push(`/dashboard/ai-questions?${params.toString()}`);
   };
 

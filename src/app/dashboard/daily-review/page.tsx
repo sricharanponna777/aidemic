@@ -76,6 +76,8 @@ type WeakTopicSummary = {
   specTier: string | null;
   /** Set only when this came from the spine. */
   subtopicId?: string;
+  /** The student's subject a tag-only weak spot was matched to, for Smart Practice to place it in. */
+  studentSubjectId?: string;
   topicName?: string;
   subtopicName?: string;
   band?: MasteryBand;
@@ -239,6 +241,7 @@ export default function DailyReviewPage() {
           summarized.push({
             tag,
             count,
+            studentSubjectId: matchedSubject.id,
             subject: matchedSubject.subject,
             examBoard: matchedSubject.exam_board,
             examType: matchedSubject.exam_type,
@@ -717,10 +720,11 @@ export default function DailyReviewPage() {
                           </span>
                         ) : null}
                         <Link
-                          href={`/dashboard/ai-questions?${new URLSearchParams({
-                            topic: topic.topicName ?? topic.tag,
-                            ...(topic.subtopicName ? { subtopic: topic.subtopicName } : {}),
-                          })}`}
+                          href={`/dashboard/ai-questions?${new URLSearchParams(
+                            topic.subtopicId
+                              ? { subtopicId: topic.subtopicId }
+                              : { weakness: topic.tag, subjectId: topic.studentSubjectId ?? '' }
+                          )}`}
                           className={buttonStyles({ variant: 'ghost', size: 'chip' })}
                         >
                           Practise this

@@ -8,6 +8,7 @@ import { MarkdownContent } from '@/components/MarkdownContent';
 import { PageHeader } from '@/components/ui/feedback';
 import { Chip, MonoLabel, Panel, PanelHeading, Stat, Workspace, WorkspaceBody } from '@/components/ui/telemetry';
 import { useAuth } from '@/hooks/useAuth';
+import { useUserSubjects } from '@/hooks/useUserSubjects';
 import { useToast } from '@/components/ToastProvider';
 import { cachedAiFetch } from '@/lib/aiCache';
 import { createClient } from '@/lib/supabase-client';
@@ -46,6 +47,7 @@ export default function ExamCoachPage() {
   const { session } = useAuth();
   const { showToast } = useToast();
   const [attempts, setAttempts] = useState<AttemptRow[]>([]);
+  const { subjects: userSubjects } = useUserSubjects();
   const [isLoading, setIsLoading] = useState(true);
   const [isGenerating, setIsGenerating] = useState(false);
   const [report, setReport] = useState<CoachResult | null>(null);
@@ -319,7 +321,10 @@ export default function ExamCoachPage() {
                             seen {w.count}× · {trendLabel(w.trend)}
                           </Chip>
                           <Link
-                            href={`/dashboard/ai-questions?topic=${encodeURIComponent(w.tag)}`}
+                            href={`/dashboard/ai-questions?${new URLSearchParams({
+                              weakness: w.tag,
+                              subjectId: userSubjects.find((s) => w.subjects.includes(s.subject))?.id ?? '',
+                            })}`}
                             className={buttonStyles({ variant: 'secondary', size: 'sm' })}
                           >
                             Retest this

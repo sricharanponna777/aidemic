@@ -14,6 +14,7 @@ export const AI_DAILY_LIMITS = {
   examCoach: 15,
   blurtReview: 20,
   transcribeScan: 30,
+  resolveWeakSpot: 60,
 } as const;
 
 // What to do when the rate-limit RPC itself errors. Failing OPEN turns a database
