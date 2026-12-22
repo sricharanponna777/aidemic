@@ -25,11 +25,8 @@ describe("study page chain", () => {
     });
   });
 
-  it("points Notes back to Subjects and round to Mocks", () => {
-    expect(studyNeighbours("/dashboard/notes")?.back).toEqual([
-      { href: "/dashboard/subjects", label: "Subjects" },
-      { href: "/dashboard/mocks", label: "Mocks", loops: true },
-    ]);
+  it("points Notes back to Subjects only", () => {
+    expect(studyNeighbours("/dashboard/notes")?.back).toEqual([{ href: "/dashboard/subjects", label: "Subjects" }]);
   });
 
   it("points Mocks round to Notes", () => {

@@ -114,18 +114,15 @@ export const STUDY_PAGES: StudyLink[] = STUDENT_NAV_GROUPS.filter((group) => gro
   (group) => group.items.map((item) => ({ href: item.href, label: item.label || group.label || "" })),
 );
 
-/** Where a study page's previous and next buttons go. The first page also
- *  points back to Subjects, where studying starts, and the two ends of the
- *  chain point round to each other. */
+/** Where a study page's previous and next buttons go. The first page points
+ *  back to Subjects, where studying starts, and the last page's next goes round
+ *  to the first. */
 export function studyNeighbours(href: string): { back: StudyLink[]; next: StudyLink[] } | null {
   const index = STUDY_PAGES.findIndex((page) => page.href === href);
   if (index < 0) return null;
   const last = STUDY_PAGES.length - 1;
   return {
-    back:
-      index === 0
-        ? [{ href: "/dashboard/subjects", label: "Subjects" }, { ...STUDY_PAGES[last], loops: true }]
-        : [STUDY_PAGES[index - 1]],
+    back: index === 0 ? [{ href: "/dashboard/subjects", label: "Subjects" }] : [STUDY_PAGES[index - 1]],
     next: index === last ? [{ ...STUDY_PAGES[0], loops: true }] : [STUDY_PAGES[index + 1]],
   };
 }

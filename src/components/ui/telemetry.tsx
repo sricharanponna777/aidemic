@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, ArrowRight, RotateCcw, RotateCw, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, ArrowRight, RotateCw, type LucideIcon } from 'lucide-react';
 import { studyNeighbours } from '@/lib/nav';
 import { buttonStyles } from './button';
 
@@ -174,7 +174,7 @@ export function WorkspaceBody({ aside, children }: { aside?: ReactNode; children
 
 /** The study pages either side of `page` (`studyNeighbours`), as a strip at the
  *  top of the work column: filled and bold, so they read as buttons rather than
- *  footnotes. A link that goes round the chain, Notes ⇄ Mocks, has a circular arrow.
+ *  footnotes. A link that goes round the chain (Mocks → Notes) has a circular arrow.
  *  A sub-page passes its parent's href. */
 export function PageLinks({ page }: { page: string }) {
   const links = studyNeighbours(page);
@@ -185,7 +185,7 @@ export function PageLinks({ page }: { page: string }) {
       <div className="flex flex-wrap gap-2">
         {links.back.map((link) => (
           <Link key={link.href} href={link.href} className={style}>
-            {link.loops ? <RotateCcw className="size-4" /> : <ArrowLeft className="size-4" />}
+            <ArrowLeft className="size-4" />
             {link.label}
           </Link>
         ))}
