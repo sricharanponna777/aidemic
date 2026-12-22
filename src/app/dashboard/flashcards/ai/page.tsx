@@ -1,6 +1,5 @@
 'use client';
 
-import Link from 'next/link';
 import { FormEvent, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
@@ -14,7 +13,7 @@ import {
 } from 'lucide-react';
 import { PageHeader } from '@/components/ui/feedback';
 import { fieldStyles } from '@/components/ui/field';
-import { Chip, MonoLabel, PanelHeading, Workspace, WorkspaceBody } from '@/components/ui/telemetry';
+import { Chip, MonoLabel, PageLinks, PanelHeading, Workspace, WorkspaceBody } from '@/components/ui/telemetry';
 import { SearchSelect } from '@/components/SearchSelect';
 import { SubjectSpecSelector, getSelectedSpecLabel } from '@/components/SubjectSpecSelector';
 import { TopicInput } from '@/components/TopicInput';
@@ -279,6 +278,7 @@ export default function AIFlashcardsPage() {
       />
 
       <WorkspaceBody aside={reportColumn}>
+        <PageLinks next={[{ href: '/dashboard/study-sessions', label: 'Flashcard Revision' }]} />
       {status && !validationMessage ? (
         <div className="border-b border-subtle p-4">
           <div role="status" className={`rounded-field px-3.5 py-2.5 text-body ${statusClassNames[status.tone]}`}>
@@ -512,10 +512,7 @@ export default function AIFlashcardsPage() {
           </div>
         </section>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-subtle p-4">
-          <Link href="/dashboard/study-sessions" className="font-mono text-xs text-content-subtle transition-colors hover:text-content max-sm:hidden">
-            Flashcard Revision →
-          </Link>
+        <div className="flex flex-wrap items-center justify-end gap-3 border-t border-subtle p-4">
           <button
             type="submit"
             disabled={!canGenerate}

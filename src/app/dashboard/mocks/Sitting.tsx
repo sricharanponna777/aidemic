@@ -220,6 +220,20 @@ export function Sitting({
           }
         >
           <div className="space-y-5 p-5">
+            <div className="flex justify-between">
+              <Button className="font-bold!" disabled={!index} onClick={() => setIndex(index - 1)}>
+                <ChevronLeft className="size-4" />
+                Previous
+              </Button>
+              <Button
+                className="font-bold!"
+                disabled={index === answers.length - 1}
+                onClick={() => setIndex(index + 1)}
+              >
+                Next
+                <ChevronRight className="size-4" />
+              </Button>
+            </div>
             {run.source && (
               <details className="rounded-lg border border-subtle p-4">
                 <summary className="cursor-pointer font-semibold">Source material</summary>
@@ -253,20 +267,6 @@ export function Sitting({
             ) : (
               <MathAnswerEditor key={index} value={answers[index]} onChange={update} rows={7} />
             )}
-            <div className="flex justify-between">
-              <Button variant="secondary" disabled={!index} onClick={() => setIndex(index - 1)}>
-                <ChevronLeft className="size-4" />
-                Previous
-              </Button>
-              <Button
-                variant="secondary"
-                disabled={index === answers.length - 1}
-                onClick={() => setIndex(index + 1)}
-              >
-                Next
-                <ChevronRight className="size-4" />
-              </Button>
-            </div>
           </div>
         </WorkspaceBody>
       )}

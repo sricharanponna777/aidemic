@@ -8,7 +8,7 @@ import { createClient } from '@/lib/supabase-client';
 import { Button, buttonStyles } from '@/components/ui/button';
 import { PageHeader } from '@/components/ui/feedback';
 import { Alert, fieldStyles } from '@/components/ui/field';
-import { Chip, MonoLabel, Panel, PanelHeading, Stat, StatusBar, Workspace, WorkspaceBody } from '@/components/ui/telemetry';
+import { Chip, MonoLabel, Panel, PageLinks, PanelHeading, Stat, StatusBar, Workspace, WorkspaceBody } from '@/components/ui/telemetry';
 import { isCardDue } from '@/lib/flashcardsDue';
 
 type Deck = Pick<FlashcardDeck, 'id' | 'name' | 'card_count' | 'ai_generated' | 'updated_at' | 'created_at' | 'description'> & {
@@ -226,6 +226,10 @@ export default function Flashcards() {
       />
 
       <WorkspaceBody aside={reportColumn}>
+        <PageLinks
+          back={{ href: '/dashboard/notes', label: 'Learn' }}
+          next={[{ href: '/dashboard/study-sessions', label: 'Flashcard Revision' }]}
+        />
         <div className="flex flex-wrap items-center gap-3 border-b border-subtle p-5">
           <input
             value={query}
@@ -306,15 +310,6 @@ export default function Flashcards() {
             </article>
           ))}
         </section>
-
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-subtle p-4 font-mono text-xs text-content-subtle">
-          <Link href="/dashboard/notes" className="transition-colors hover:text-content">
-            ← Learn
-          </Link>
-          <Link href="/dashboard/study-sessions" className="transition-colors hover:text-content">
-            Flashcard Revision →
-          </Link>
-        </div>
       </WorkspaceBody>
 
       {showCreate ? (

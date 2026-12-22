@@ -6,7 +6,7 @@ import { ArrowRight, Layers, ListChecks, Radar, RotateCcw, Sparkles, Target } fr
 import { MarkdownContent } from '@/components/MarkdownContent';
 import { buttonStyles } from '@/components/ui/button';
 import { PageHeader } from '@/components/ui/feedback';
-import { Chip, Meter, MonoLabel, Panel, PanelHeading, Stat, StatusBar, Workspace, WorkspaceBody } from '@/components/ui/telemetry';
+import { Chip, Meter, MonoLabel, Panel, PageLinks, PanelHeading, Stat, StatusBar, Workspace, WorkspaceBody } from '@/components/ui/telemetry';
 import { REVIEW_GRADES, useReviewShortcuts } from '@/hooks/useReviewShortcuts';
 import { hasCloze, maskAllCloze, revealAllCloze } from '@/lib/cloze';
 import { normalizeInsightLabel } from '@/lib/weaknesses';
@@ -672,6 +672,12 @@ export default function DailyReviewPage() {
       <WorkspaceBody aside={reportColumn}>
         {phase === 'idle' && (
           <>
+            <PageLinks
+              next={[
+                { href: '/dashboard/study-sessions', label: 'Flashcard Revision' },
+                { href: '/dashboard/ai-questions', label: 'Smart Practice' },
+              ]}
+            />
             <div className="border-b border-subtle p-5">
               <div className="grid gap-3 sm:grid-cols-2">
                 {/* The session is capped, so this is the capped number: it has to
@@ -747,18 +753,9 @@ export default function DailyReviewPage() {
                 <p className="text-sm text-content-subtle">
                   Nothing due right now. Come back once flashcards are due or after your next Smart Practice attempt.
                 </p>
-              ) : (
-                <div className="flex flex-wrap gap-4 font-mono text-xs text-content-subtle max-sm:hidden">
-                  <Link href="/dashboard/study-sessions" className="transition-colors hover:text-content">
-                    Flashcard Revision →
-                  </Link>
-                  <Link href="/dashboard/ai-questions" className="transition-colors hover:text-content">
-                    Smart Practice →
-                  </Link>
-                </div>
-              )}
+              ) : null}
               <button
-                className={buttonStyles({ variant: 'primary', className: 'max-sm:w-full' })}
+                className={buttonStyles({ variant: 'primary', className: 'ml-auto max-sm:w-full' })}
                 onClick={handleStart}
                 disabled={isLoadingSummary || nothingDue}
               >

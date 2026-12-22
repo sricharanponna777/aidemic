@@ -11,7 +11,7 @@ import { MarkdownContent } from '@/components/MarkdownContent';
 import { buttonStyles } from '@/components/ui/button';
 import { PageHeader } from '@/components/ui/feedback';
 import { Alert, fieldStyles } from '@/components/ui/field';
-import { Chip, Meter, MonoLabel, Panel, PanelHeading, Stat, StatusBar, Workspace, WorkspaceBody } from '@/components/ui/telemetry';
+import { Chip, Meter, MonoLabel, Panel, PageLinks, PanelHeading, Stat, StatusBar, Workspace, WorkspaceBody } from '@/components/ui/telemetry';
 import { REVIEW_GRADES, useReviewShortcuts } from '@/hooks/useReviewShortcuts';
 import { hasCloze, maskAllCloze, revealAllCloze } from '@/lib/cloze';
 import { isCardDue } from '@/lib/flashcardsDue';
@@ -501,6 +501,12 @@ export default function StudySessions() {
       />
 
       <WorkspaceBody aside={reportColumn}>
+        {phase !== 'reviewing' && (
+          <PageLinks
+            back={{ href: '/dashboard/flashcards', label: 'Flashcards' }}
+            next={[{ href: '/dashboard/ai-questions', label: 'Smart Practice' }]}
+          />
+        )}
         {notice ? (
           <div className="border-b border-subtle p-4">
             <Alert tone={notice.tone === 'error' ? 'danger' : notice.tone}>{notice.text}</Alert>
@@ -571,15 +577,7 @@ export default function StudySessions() {
               )}
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-subtle p-4">
-              <div className="flex flex-wrap gap-4 font-mono text-xs text-content-subtle max-sm:hidden">
-                <Link href="/dashboard/flashcards" className="transition-colors hover:text-content">
-                  ← Flashcards
-                </Link>
-                <Link href="/dashboard/ai-questions" className="transition-colors hover:text-content">
-                  Smart Practice →
-                </Link>
-              </div>
+            <div className="flex flex-wrap items-center justify-end gap-3 border-t border-subtle p-4">
               <button
                 className={buttonStyles({ variant: 'primary', className: 'max-sm:w-full' })}
                 onClick={handleStartSession}

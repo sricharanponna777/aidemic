@@ -33,7 +33,7 @@ import { getTopicRelevanceError } from '@/lib/ai/topicRelevance';
 import { cachedAiFetch } from '@/lib/aiCache';
 import { PageHeader } from '@/components/ui/feedback';
 import { fieldStyles } from '@/components/ui/field';
-import { Chip, MonoLabel, Panel, PanelHeading, StatusBar, Workspace, WorkspaceBody } from '@/components/ui/telemetry';
+import { Chip, MonoLabel, Panel, PageLinks, PanelHeading, StatusBar, Workspace, WorkspaceBody } from '@/components/ui/telemetry';
 // GAMIFICATION PAUSED: import { announceXp } from '@/lib/gamification/client';
 
 type ChatMessage = { role: 'user' | 'assistant'; content: string };
@@ -561,6 +561,10 @@ export default function NotesPage() {
       <WorkspaceBody aside={reportColumn}>
       {!activeTopic ? (
         <form onSubmit={generateNotes} className="flex flex-1 flex-col">
+          <PageLinks
+            back={{ href: '/dashboard/subjects', label: 'Subjects' }}
+            next={[{ href: '/dashboard/flashcards', label: 'Flashcards' }]}
+          />
           <div className="flex-1 space-y-5 p-5">
             <SubjectSpecSelector
               subjects={subjects}
@@ -700,15 +704,7 @@ export default function NotesPage() {
             ) : null}
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-subtle p-4">
-            <div className="flex flex-wrap gap-4 font-mono text-xs text-content-subtle max-sm:hidden">
-              <Link href="/dashboard/subjects" className="transition-colors hover:text-content">
-                ← Subjects
-              </Link>
-              <Link href="/dashboard/flashcards" className="transition-colors hover:text-content">
-                Flashcards →
-              </Link>
-            </div>
+          <div className="flex flex-wrap items-center justify-end gap-3 border-t border-subtle p-4">
             <button type="submit" disabled={!canGenerate} className={buttonStyles({ variant: 'primary', className: 'max-sm:w-full' })}>
               {isGenerating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
               {isGenerating ? 'Generating notes...' : 'Create study notes'}

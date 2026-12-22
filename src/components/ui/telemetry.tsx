@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react';
-import type { LucideIcon } from 'lucide-react';
+import Link from 'next/link';
+import { ArrowLeft, ArrowRight, type LucideIcon } from 'lucide-react';
+import { buttonStyles } from './button';
 
 /**
  * The orbital-workspace visual language (docs/design/orbital-workspace):
@@ -166,6 +168,35 @@ export function WorkspaceBody({ aside, children }: { aside?: ReactNode; children
       <div className="flex min-w-0 flex-col lg:border-r lg:border-subtle">{children}</div>
       <aside className="space-y-4 border-t border-subtle bg-surface-sunken/60 p-5 lg:border-t-0">{aside}</aside>
     </div>
+  );
+}
+
+type PageLink = { href: string; label: string };
+
+/** The pages either side of this one, as a strip at the top of the work column:
+ *  filled and bold, so they read as buttons rather than footnotes. */
+export function PageLinks({ back, next = [] }: { back?: PageLink; next?: PageLink[] }) {
+  const style = buttonStyles({ size: 'sm', className: 'font-bold!' });
+  return (
+    <nav
+      aria-label="Related pages"
+      className="flex flex-wrap items-center gap-2 border-b border-subtle px-5 py-3"
+    >
+      {back && (
+        <Link href={back.href} className={style}>
+          <ArrowLeft className="size-4" />
+          {back.label}
+        </Link>
+      )}
+      <div className="ml-auto flex flex-wrap gap-2">
+        {next.map((link) => (
+          <Link key={link.href} href={link.href} className={style}>
+            {link.label}
+            <ArrowRight className="size-4" />
+          </Link>
+        ))}
+      </div>
+    </nav>
   );
 }
 

@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { BarChart3, Radar, Trophy } from 'lucide-react';
 import { PageHeader } from '@/components/ui/feedback';
 import { Alert } from '@/components/ui/field';
-import { Chip, MonoLabel, Panel, PanelHeading, Stat, StatusBar, Workspace, WorkspaceBody } from '@/components/ui/telemetry';
+import { Chip, MonoLabel, Panel, PageLinks, PanelHeading, Stat, StatusBar, Workspace, WorkspaceBody } from '@/components/ui/telemetry';
 import { useAuth } from '@/hooks/useAuth';
 import { createClient } from '@/lib/supabase-client';
 import { getExamTypeLabel, getSubjectLabel } from '@/lib/ai/subjectConfig';
@@ -269,6 +269,10 @@ export default function SmartPracticeStatsPage() {
       />
 
       <WorkspaceBody aside={reportColumn}>
+        <PageLinks
+          back={{ href: '/dashboard', label: 'Dashboard' }}
+          next={[{ href: '/dashboard/exam-coach', label: 'Exam Coach' }]}
+        />
         {errorMessage ? (
           <div className="border-b border-subtle p-4">
             <Alert>{errorMessage}</Alert>
@@ -346,15 +350,6 @@ export default function SmartPracticeStatsPage() {
               ))}
             </div>
           )}
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-subtle p-4 font-mono text-xs text-content-subtle">
-          <Link href="/dashboard" className="transition-colors hover:text-content">
-            ← Dashboard
-          </Link>
-          <Link href="/dashboard/exam-coach" className="transition-colors hover:text-content">
-            Exam Coach →
-          </Link>
         </div>
       </WorkspaceBody>
     </Workspace>
