@@ -8,7 +8,7 @@ import { useToast } from '@/components/ToastProvider';
 import { createClient } from '@/lib/supabase-client';
 import { buttonStyles } from '@/components/ui/button';
 import { EmptyState, PageHeader } from '@/components/ui/feedback';
-import { Chip, Meter, MonoLabel, Panel, PanelHeading, Stat, StatusBar, Workspace, WorkspaceBody } from '@/components/ui/telemetry';
+import { Chip, Meter, MonoLabel, Panel, PageLinks, PanelHeading, Stat, StatusBar, Workspace, WorkspaceBody } from '@/components/ui/telemetry';
 import { getSubjectLabel } from '@/lib/ai/subjectConfig';
 import { mapStudentSubjectRow, STUDENT_SUBJECT_SELECT, type StudentSubjectRow } from '@/lib/ai/studentSubjects';
 import { readStudentMastery, type SubtopicMastery } from '@/lib/mastery/read';
@@ -329,6 +329,7 @@ export default function ConfidencePage() {
       />
 
       <WorkspaceBody aside={reportColumn}>
+        <PageLinks page="/dashboard/confidence" />
         {isLoading ? (
           <p className="p-5 text-body text-content-subtle">Loading your specification…</p>
         ) : subjects.length === 0 ? (

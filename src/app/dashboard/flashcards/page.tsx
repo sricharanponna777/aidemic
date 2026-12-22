@@ -226,10 +226,7 @@ export default function Flashcards() {
       />
 
       <WorkspaceBody aside={reportColumn}>
-        <PageLinks
-          back={{ href: '/dashboard/notes', label: 'Learn' }}
-          next={[{ href: '/dashboard/study-sessions', label: 'Flashcard Revision' }]}
-        />
+        <PageLinks page="/dashboard/flashcards" />
         <div className="flex flex-wrap items-center gap-3 border-b border-subtle p-5">
           <input
             value={query}

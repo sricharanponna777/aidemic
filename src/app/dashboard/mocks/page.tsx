@@ -17,7 +17,7 @@ import { useUserSubjects } from '@/hooks/useUserSubjects';
 import { Button, buttonStyles } from '@/components/ui/button';
 import { PageHeader, EmptyState } from '@/components/ui/feedback';
 import { fieldStyles } from '@/components/ui/field';
-import { Workspace, WorkspaceBody, PanelHeading, Panel, Chip, MonoLabel } from '@/components/ui/telemetry';
+import { Workspace, WorkspaceBody, PageLinks, PanelHeading, Panel, Chip, MonoLabel } from '@/components/ui/telemetry';
 import { getPaperCount, getSubjectLabel, getSavedSpecLabel } from '@/lib/ai/subjectConfig';
 import {
   pendingPaper,
@@ -366,6 +366,7 @@ export default function MocksPage() {
             ) : null
           }
         />
+        <PageLinks page="/dashboard/mocks" />
         {feedback}
         {view === 'list' && list && (
           <div className="p-5">

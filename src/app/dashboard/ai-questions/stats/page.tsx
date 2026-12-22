@@ -269,10 +269,7 @@ export default function SmartPracticeStatsPage() {
       />
 
       <WorkspaceBody aside={reportColumn}>
-        <PageLinks
-          back={{ href: '/dashboard', label: 'Dashboard' }}
-          next={[{ href: '/dashboard/exam-coach', label: 'Exam Coach' }]}
-        />
+        <PageLinks page="/dashboard/ai-questions" />
         {errorMessage ? (
           <div className="border-b border-subtle p-4">
             <Alert>{errorMessage}</Alert>

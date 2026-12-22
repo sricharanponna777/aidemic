@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, ArrowRight, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, ArrowRight, RotateCcw, RotateCw, type LucideIcon } from 'lucide-react';
+import { studyNeighbours } from '@/lib/nav';
 import { buttonStyles } from './button';
 
 /**
@@ -171,28 +172,29 @@ export function WorkspaceBody({ aside, children }: { aside?: ReactNode; children
   );
 }
 
-type PageLink = { href: string; label: string };
-
-/** The pages either side of this one, as a strip at the top of the work column:
- *  bold buttons, so they read as buttons rather than footnotes. */
-export function PageLinks({ back, next = [] }: { back?: PageLink; next?: PageLink[] }) {
-  const style = buttonStyles({ variant: 'secondary', size: 'sm', className: 'font-bold!' });
+/** The study pages either side of `page` (`studyNeighbours`), as a strip at the
+ *  top of the work column: filled and bold, so they read as buttons rather than
+ *  footnotes. A link that goes round the chain, Notes ⇄ Mocks, has a circular arrow.
+ *  A sub-page passes its parent's href. */
+export function PageLinks({ page }: { page: string }) {
+  const links = studyNeighbours(page);
+  if (!links) return null;
+  const style = buttonStyles({ size: 'sm', className: 'font-bold!' });
   return (
-    <nav
-      aria-label="Related pages"
-      className="flex flex-wrap items-center gap-2 border-b border-subtle px-5 py-3"
-    >
-      {back && (
-        <Link href={back.href} className={style}>
-          <ArrowLeft className="size-4" />
-          {back.label}
-        </Link>
-      )}
+    <nav aria-label="Study pages" className="flex flex-wrap items-center gap-2 border-b border-subtle px-5 py-3">
+      <div className="flex flex-wrap gap-2">
+        {links.back.map((link) => (
+          <Link key={link.href} href={link.href} className={style}>
+            {link.loops ? <RotateCcw className="size-4" /> : <ArrowLeft className="size-4" />}
+            {link.label}
+          </Link>
+        ))}
+      </div>
       <div className="ml-auto flex flex-wrap gap-2">
-        {next.map((link) => (
+        {links.next.map((link) => (
           <Link key={link.href} href={link.href} className={style}>
             {link.label}
-            <ArrowRight className="size-4" />
+            {link.loops ? <RotateCw className="size-4" /> : <ArrowRight className="size-4" />}
           </Link>
         ))}
       </div>

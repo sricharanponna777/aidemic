@@ -28,7 +28,7 @@ import { buttonStyles } from '@/components/ui/button';
 import { MarkdownContent } from '@/components/MarkdownContent';
 import { Alert, fieldStyles } from '@/components/ui/field';
 import { PageHero, PageHeader, EmptyState } from '@/components/ui/feedback';
-import { Chip, Meter, MonoLabel, Panel, PanelHeading, StatusBar, Workspace, WorkspaceBody } from '@/components/ui/telemetry';
+import { Chip, Meter, MonoLabel, Panel, PageLinks, PanelHeading, StatusBar, Workspace, WorkspaceBody } from '@/components/ui/telemetry';
 import { getExamTypeLabel, getSavedSpecLabel, getSubjectLabel } from '@/lib/ai/subjectConfig';
 import { getExamBoardLabel } from '@/lib/ai/qualifications';
 // GAMIFICATION PAUSED: import type { XpAward } from '@/types';
@@ -421,6 +421,7 @@ export default function BlurtPage() {
       />
 
       <WorkspaceBody aside={reportColumn}>
+        <PageLinks page="/dashboard/blurt" />
         {/* Writing column */}
         <div className="space-y-3 border-b border-subtle p-5">
           <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">

@@ -6,7 +6,7 @@ import { CheckCircle2, Compass, Radar, Sparkles, TrendingDown, TrendingUp } from
 import { buttonStyles } from '@/components/ui/button';
 import { MarkdownContent } from '@/components/MarkdownContent';
 import { PageHeader } from '@/components/ui/feedback';
-import { Chip, MonoLabel, Panel, PanelHeading, Stat, Workspace, WorkspaceBody } from '@/components/ui/telemetry';
+import { Chip, MonoLabel, Panel, PageLinks, PanelHeading, Stat, Workspace, WorkspaceBody } from '@/components/ui/telemetry';
 import { useAuth } from '@/hooks/useAuth';
 import { useUserSubjects } from '@/hooks/useUserSubjects';
 import { useToast } from '@/components/ToastProvider';
@@ -251,6 +251,7 @@ export default function ExamCoachPage() {
       />
 
       <WorkspaceBody aside={reportColumn}>
+        <PageLinks page="/dashboard/exam-coach" />
         {isLoading ? (
           <p className="p-5 text-sm text-content-subtle">Loading your practice history…</p>
         ) : !hasEnoughData ? (

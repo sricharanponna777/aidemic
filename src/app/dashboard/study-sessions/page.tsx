@@ -502,10 +502,7 @@ export default function StudySessions() {
 
       <WorkspaceBody aside={reportColumn}>
         {phase !== 'reviewing' && (
-          <PageLinks
-            back={{ href: '/dashboard/flashcards', label: 'Flashcards' }}
-            next={[{ href: '/dashboard/ai-questions', label: 'Smart Practice' }]}
-          />
+          <PageLinks page="/dashboard/study-sessions" />
         )}
         {notice ? (
           <div className="border-b border-subtle p-4">

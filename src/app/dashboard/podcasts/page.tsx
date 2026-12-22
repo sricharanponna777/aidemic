@@ -15,7 +15,7 @@ import {
 import { getSubjectLabel, isSubjectSpecComplete } from '@/lib/ai/subjectConfig';
 import { getTopicRelevanceError } from '@/lib/ai/topicRelevance';
 import { PageHeader } from '@/components/ui/feedback';
-import { Chip, MonoLabel, Panel, PanelHeading, StatusBar, Workspace, WorkspaceBody } from '@/components/ui/telemetry';
+import { Chip, MonoLabel, Panel, PageLinks, PanelHeading, StatusBar, Workspace, WorkspaceBody } from '@/components/ui/telemetry';
 import type { GeneratedPodcast } from '@/types';
 
 type DialogueTurn = { speaker: 'HOST' | 'GUEST'; text: string };
@@ -198,6 +198,7 @@ export default function PodcastsPage() {
       <WorkspaceBody aside={reportColumn}>
         {!activePodcast ? (
           <form onSubmit={generatePodcast} className="flex flex-1 flex-col">
+            <PageLinks page="/dashboard/podcasts" />
             <div className="flex-1 space-y-5 p-5">
               <SubjectSpecSelector
                 subjects={subjects}

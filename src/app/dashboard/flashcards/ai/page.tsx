@@ -278,7 +278,7 @@ export default function AIFlashcardsPage() {
       />
 
       <WorkspaceBody aside={reportColumn}>
-        <PageLinks next={[{ href: '/dashboard/study-sessions', label: 'Flashcard Revision' }]} />
+        <PageLinks page="/dashboard/flashcards" />
       {status && !validationMessage ? (
         <div className="border-b border-subtle p-4">
           <div role="status" className={`rounded-field px-3.5 py-2.5 text-body ${statusClassNames[status.tone]}`}>

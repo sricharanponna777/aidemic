@@ -28,7 +28,7 @@ import { TopicInput } from '@/components/TopicInput';
 import { buttonStyles } from '@/components/ui/button';
 import { PageHeader } from '@/components/ui/feedback';
 import { fieldStyles } from '@/components/ui/field';
-import { Chip, Meter, MonoLabel, Panel, PanelHeading, QuestionNumber, Stat, StatusBar, Workspace, WorkspaceBody } from '@/components/ui/telemetry';
+import { Chip, Meter, MonoLabel, Panel, PageLinks, PanelHeading, QuestionNumber, Stat, StatusBar, Workspace, WorkspaceBody } from '@/components/ui/telemetry';
 import { useAuth } from '@/hooks/useAuth';
 import { useGenerationJob, type GenerationJobRow } from '@/hooks/useGenerationJob';
 import { useUserSubjects } from '@/hooks/useUserSubjects';
@@ -1095,6 +1095,7 @@ export default function AIQuestionsPage() {
       />
 
       <WorkspaceBody aside={reportColumn}>
+      {!inPractice && <PageLinks page="/dashboard/ai-questions" />}
       {status && (inPractice || !setupValidationMessage) ? (
         <div className="border-b border-subtle p-4">
           <div role="status" aria-live="polite" className={`rounded-field px-3.5 py-2.5 text-body ${statusStyles[status.tone]}`}>

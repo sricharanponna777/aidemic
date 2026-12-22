@@ -7,7 +7,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { createClient } from '@/lib/supabase-client';
 import { buttonStyles } from '@/components/ui/button';
 import { PageHeader, EmptyState } from '@/components/ui/feedback';
-import { Chip, Meter, MonoLabel, Panel, PanelHeading, StatusBar, Workspace, WorkspaceBody } from '@/components/ui/telemetry';
+import { Chip, Meter, MonoLabel, Panel, PageLinks, PanelHeading, StatusBar, Workspace, WorkspaceBody } from '@/components/ui/telemetry';
 import { getPaperCount, getSubjectLabel } from '@/lib/ai/subjectConfig';
 import { nextPaperDate, paperNumbers, SESSION_LABELS, type SubjectPaper, type SubjectPaperRow } from '@/lib/examPapers';
 import { mapStudentSubjectRow, STUDENT_SUBJECT_SELECT, type StudentSubjectRow } from '@/lib/ai/studentSubjects';
@@ -393,6 +393,7 @@ export default function PlannerPage() {
       />
 
       <WorkspaceBody aside={reportColumn}>
+        <PageLinks page="/dashboard/planner" />
         {isLoading ? (
           <p className="p-5 text-body text-content-subtle">Loading your plan…</p>
         ) : subjects.length === 0 ? (

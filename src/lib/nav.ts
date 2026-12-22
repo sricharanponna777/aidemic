@@ -101,6 +101,35 @@ export const STUDENT_NAV_GROUPS: NavGroup[] = [
   },
 ];
 
+export type StudyLink = {
+  href: string;
+  label: string;
+  /** Goes round from one end of the chain to the other. */
+  loops?: boolean;
+};
+
+/** The Study section's pages in sidebar order. Each one's previous and next
+ *  buttons (`PageLinks`) walk this list. */
+export const STUDY_PAGES: StudyLink[] = STUDENT_NAV_GROUPS.filter((group) => group.section === "Study").flatMap(
+  (group) => group.items.map((item) => ({ href: item.href, label: item.label || group.label || "" })),
+);
+
+/** Where a study page's previous and next buttons go. The first page also
+ *  points back to Subjects, where studying starts, and the two ends of the
+ *  chain point round to each other. */
+export function studyNeighbours(href: string): { back: StudyLink[]; next: StudyLink[] } | null {
+  const index = STUDY_PAGES.findIndex((page) => page.href === href);
+  if (index < 0) return null;
+  const last = STUDY_PAGES.length - 1;
+  return {
+    back:
+      index === 0
+        ? [{ href: "/dashboard/subjects", label: "Subjects" }, { ...STUDY_PAGES[last], loops: true }]
+        : [STUDY_PAGES[index - 1]],
+    next: index === last ? [{ ...STUDY_PAGES[0], loops: true }] : [STUDY_PAGES[index + 1]],
+  };
+}
+
 export const GROUP_ICONS: Record<string, LucideIcon> = {
   Learn: BookOpen,
   Review: ListChecks,

@@ -561,10 +561,7 @@ export default function NotesPage() {
       <WorkspaceBody aside={reportColumn}>
       {!activeTopic ? (
         <form onSubmit={generateNotes} className="flex flex-1 flex-col">
-          <PageLinks
-            back={{ href: '/dashboard/subjects', label: 'Subjects' }}
-            next={[{ href: '/dashboard/flashcards', label: 'Flashcards' }]}
-          />
+          <PageLinks page="/dashboard/notes" />
           <div className="flex-1 space-y-5 p-5">
             <SubjectSpecSelector
               subjects={subjects}
