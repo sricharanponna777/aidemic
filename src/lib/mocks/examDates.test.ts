@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { UserSubject } from '@/lib/ai/subjectConfig';
 import { getMajorTopicsForSubject } from '@/lib/ai/majorTopics';
-import { EXAM_DATES, officialDates } from './examDates';
+import { EXAM_DATES, EXAM_SERIES, officialDates, SERIES_OPTIONS, timetabledPapers } from './examDates';
 import { resolveFullMock } from './full';
 import { scheduleDate } from './model';
 import { REAL_PAPERS } from './realPapers';
@@ -21,6 +21,20 @@ describe('real exam dates', () => {
         expect(date >= '2027-05-10' && date <= '2027-06-22', label).toBe(true);
         expect([0, 6], label).not.toContain(new Date(date + 'T00:00:00Z').getUTCDay());
       }
+  });
+
+  it('dates a subject\'s papers only when the student sits this series', () => {
+    expect(timetabledPapers('OCR A-Level History', EXAM_SERIES)).toEqual([
+      { paperNumber: 1, examDate: '2027-05-26', session: 'morning' },
+      { paperNumber: 2, examDate: '2027-06-14', session: 'morning' },
+      { paperNumber: 3, examDate: '2027-05-19', session: 'afternoon' },
+    ]);
+    expect(timetabledPapers('OCR A-Level History', 'June 2028')).toBeNull();
+    expect(timetabledPapers('OCR A-Level History', null)).toBeNull();
+    expect(timetabledPapers('Not a course', EXAM_SERIES)).toBeNull();
+    // What the Subjects page offers is what student_subjects.exam_series accepts.
+    expect(SERIES_OPTIONS).toEqual(['June 2027', 'June 2028']);
+    for (const series of SERIES_OPTIONS) expect(series).toMatch(/^June 20[0-9]{2}$/);
   });
 
   it('is used only while the series is still to come', () => {
@@ -51,6 +65,10 @@ describe('real exam dates', () => {
       [0, '2027-05-28'],
       [2, '2027-06-09'],
     ]);
+    // A student who sits it in a later series is asked for dates, in paper order.
+    const later = resolveFullMock({ ...course, exam_series: 'June 2028' }, topics, '2026-12-23');
+    if (!('template' in later)) throw new Error(later.reason);
+    expect(later.template.papers.map((p) => p.date)).toEqual([undefined, undefined, undefined]);
     const after = resolveFullMock(course, topics, '2027-07-01');
     if (!('template' in after)) throw new Error(after.reason);
     expect(after.template.papers.map((p) => [p.real, p.date])).toEqual([

@@ -12,6 +12,7 @@ import {
   getExamBoardLabel,
   getExamTypeLabel,
   getPaperCount,
+  getSavedSpecName,
   getSelectableSubjects,
   getSpecEntries,
   getSubjectLabel,
@@ -39,6 +40,9 @@ import {
   type SubjectPaper,
   type SubjectPaperRow,
 } from '@/lib/examPapers';
+import { EXAM_DATES, SERIES_OPTIONS, timetabledPapers } from '@/lib/mocks/examDates';
+
+const paperDay = new Intl.DateTimeFormat('en', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
 
 const selectClass =
   'rounded-lg border border-subtle px-3 py-2 text-sm outline-none focus:border-accent bg-surface text-content w-full';
@@ -87,10 +91,12 @@ export function SubjectManager() {
   const { session, profile } = useAuth();
   const supabase = createClient();
   const [subjects, setSubjects] = useState<UserSubject[]>([]);
-  // Grades live on the student_subjects row itself (not in the joined UserSubject
-  // shape), so we track them in a parallel map keyed by id. current_grade is the
+  // Grades and the exam series live on the student_subjects row itself (not in the joined
+  // UserSubject shape), so we track them in a parallel map keyed by id. current_grade is the
   // student's current predicted grade.
-  const [subjectMeta, setSubjectMeta] = useState<Record<string, { targetGrade: string; predictedGrade: string }>>({});
+  const [subjectMeta, setSubjectMeta] = useState<
+    Record<string, { targetGrade: string; predictedGrade: string; sitting: string }>
+  >({});
   // Exam dates are per paper (student_subject_papers), keyed by student_subjects.id.
   const [subjectPapers, setSubjectPapers] = useState<Record<string, SubjectPaper[]>>({});
   const [subjectsLoading, setSubjectsLoading] = useState(true);
@@ -161,16 +167,28 @@ export function SubjectManager() {
       }
 
       const [{ data: metaRows }, { data: paperRows }] = await Promise.all([
-        supabase.from('student_subjects').select('id, target_grade, current_grade').eq('user_id', session.user.id),
+        supabase
+          .from('student_subjects')
+          .select('id, target_grade, current_grade, exam_series')
+          .eq('user_id', session.user.id),
         supabase
           .from('student_subject_papers')
           .select('student_subject_id, paper_number, exam_date, session')
           .eq('user_id', session.user.id),
       ]);
       if (isMounted && metaRows) {
-        const map: Record<string, { targetGrade: string; predictedGrade: string }> = {};
-        for (const row of metaRows as { id: string; target_grade: string | null; current_grade: string | null }[]) {
-          map[row.id] = { targetGrade: row.target_grade ?? '', predictedGrade: row.current_grade ?? '' };
+        const map: Record<string, { targetGrade: string; predictedGrade: string; sitting: string }> = {};
+        for (const row of metaRows as {
+          id: string;
+          target_grade: string | null;
+          current_grade: string | null;
+          exam_series: string | null;
+        }[]) {
+          map[row.id] = {
+            targetGrade: row.target_grade ?? '',
+            predictedGrade: row.current_grade ?? '',
+            sitting: row.exam_series ?? '',
+          };
         }
         setSubjectMeta(map);
       }
@@ -352,6 +370,21 @@ export function SubjectManager() {
       .update({ [column]: value || null })
       .eq('id', id);
     if (error) setSubjectError('Could not save that grade. Please try again.');
+  };
+
+  // The series a subject is sat in. In the exam-date table's series, its papers show their
+  // real dates, locked; the student's own saved dates are kept for any other choice.
+  const handleSeriesChange = async (id: string, sitting: string) => {
+    const before = subjectMeta[id]?.sitting ?? '';
+    setSubjectMeta((prev) => ({ ...prev, [id]: { ...prev[id], sitting } }));
+    const { error } = await supabase
+      .from('student_subjects')
+      .update({ exam_series: sitting || null })
+      .eq('id', id);
+    if (error) {
+      setSubjectMeta((prev) => ({ ...prev, [id]: { ...prev[id], sitting: before } }));
+      setSubjectError('Could not save that examination series. Please try again.');
+    }
   };
 
   const handlePaperChange = async (
@@ -561,6 +594,9 @@ export function SubjectManager() {
               const grades = gradeOptions(subject.exam_type, subject.spec_tier);
               const savedPapers = subjectPapers[subject.id] ?? [];
               const numbers = paperNumbers(getPaperCount(subject), savedPapers);
+              const specName = getSavedSpecName(subject);
+              const sitting = subjectMeta[subject.id]?.sitting ?? '';
+              const timetabled = timetabledPapers(specName, sitting);
               return (
               <div
                 key={subject.id}
@@ -697,11 +733,48 @@ export function SubjectManager() {
                     subjectLabel={subjectLabel}
                     onChange={(value) => handleGradeChange(subject.id, 'targetGrade', value)}
                   />
+                  {EXAM_DATES[specName] ? (
+                    <label className={`flex items-center gap-1.5 ${fieldLabelClass}`}>
+                      Examination series
+                      <select
+                        value={sitting}
+                        onChange={(event) => handleSeriesChange(subject.id, event.target.value)}
+                        className={smallFieldClass}
+                        aria-label={`Examination series for ${subjectLabel}`}
+                      >
+                        <option value="">—</option>
+                        {(sitting && !SERIES_OPTIONS.includes(sitting) ? [sitting, ...SERIES_OPTIONS] : SERIES_OPTIONS).map(
+                          (series) => (
+                            <option key={series} value={series}>
+                              {series}
+                            </option>
+                          )
+                        )}
+                      </select>
+                    </label>
+                  ) : null}
                 </div>
                 <ul className="mt-2.5 space-y-2 border-t border-subtle pt-2.5">
+                  {EXAM_DATES[specName] && !sitting ? (
+                    <li className="text-xs text-content-subtle">
+                      Choose its examination series: in {SERIES_OPTIONS[0]}, its papers take the real exam dates.
+                    </li>
+                  ) : null}
                   {numbers.map((paperNumber) => {
                     const paper = savedPapers.find((p) => p.paperNumber === paperNumber);
                     const name = paperLabel(paperNumber, numbers.length);
+                    const real = timetabled?.find((p) => p.paperNumber === paperNumber);
+                    if (real?.examDate)
+                      return (
+                        <li key={paperNumber} className="flex flex-wrap items-center gap-3">
+                          <span className={`w-16 ${fieldLabelClass}`}>{name}</span>
+                          <span className="text-xs text-content">
+                            <span className="font-semibold">{paperDay.format(new Date(`${real.examDate}T00:00:00`))}</span>
+                            {real.session ? ` · ${SESSION_LABELS[real.session]}` : ''}
+                          </span>
+                          <span className="text-xs text-content-subtle">Real exam date</span>
+                        </li>
+                      );
                     return (
                       <li key={paperNumber} className="flex flex-wrap items-center gap-3">
                         <span className={`w-16 ${fieldLabelClass}`}>{name}</span>

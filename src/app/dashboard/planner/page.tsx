@@ -8,15 +8,20 @@ import { createClient } from '@/lib/supabase-client';
 import { buttonStyles } from '@/components/ui/button';
 import { PageHeader, EmptyState } from '@/components/ui/feedback';
 import { Chip, Meter, MonoLabel, Panel, PageLinks, PanelHeading, StatusBar, Workspace, WorkspaceBody } from '@/components/ui/telemetry';
-import { getPaperCount, getSubjectLabel } from '@/lib/ai/subjectConfig';
+import { getPaperCount, getSavedSpecName, getSubjectLabel } from '@/lib/ai/subjectConfig';
 import { nextPaperDate, paperNumbers, SESSION_LABELS, type SubjectPaper, type SubjectPaperRow } from '@/lib/examPapers';
 import { mapStudentSubjectRow, STUDENT_SUBJECT_SELECT, type StudentSubjectRow } from '@/lib/ai/studentSubjects';
 import { buildRevisionPlan, daysUntilExam, type PlannerSubject } from '@/lib/revisionPlanner';
 import { readDueSubtopics } from '@/lib/mastery/read';
 import type { Summary } from '@/lib/mocks/model';
+import { timetabledPapers } from '@/lib/mocks/examDates';
 import { useToast } from '@/components/ToastProvider';
 
-type SubjectRow = StudentSubjectRow & { target_grade: string | null; current_grade: string | null };
+type SubjectRow = StudentSubjectRow & {
+  target_grade: string | null;
+  current_grade: string | null;
+  exam_series: string | null;
+};
 
 type PlanRow = {
   id: string;
@@ -69,7 +74,7 @@ export default function PlannerPage() {
     const [{ data: subjectRows }, { data: paperRows }, { data: attemptRows }, { data: termRows }, dueSubtopics, mockRows] = await Promise.all([
       supabase
         .from('student_subjects')
-        .select(`id, target_grade, current_grade, ${STUDENT_SUBJECT_SELECT}`)
+        .select(`id, target_grade, current_grade, exam_series, ${STUDENT_SUBJECT_SELECT}`)
         .eq('user_id', userId)
         .order('created_at', { ascending: true }),
       supabase
@@ -124,7 +129,8 @@ export default function PlannerPage() {
     const infos: SubjectInfo[] = ((subjectRows ?? []) as unknown as SubjectRow[]).map((row) => {
       const mapped = mapStudentSubjectRow(row);
       const spine = (spineBySubject.get(mapped.subject) ?? []).slice(0, MAX_WEAK_TOPICS);
-      const papers = papersBySubject.get(row.id) ?? [];
+      // A subject sat in the exam-date table's series counts down to its real papers.
+      const papers = timetabledPapers(getSavedSpecName(mapped), row.exam_series) ?? papersBySubject.get(row.id) ?? [];
 
       // The spine gives real curriculum subtopics with a measured retrievability;
       // weakness_tags gives LLM-authored strings and no measurement. Prefer the

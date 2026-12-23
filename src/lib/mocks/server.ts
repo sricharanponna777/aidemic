@@ -41,14 +41,14 @@ export class MockError extends Error {
 export async function courseTopics(db: SupabaseClient, userId: string, id: string) {
   const { data, error } = await db
     .from('student_subjects')
-    .select('specification_id,' + STUDENT_SUBJECT_SELECT)
+    .select('specification_id,exam_series,' + STUDENT_SUBJECT_SELECT)
     .eq('user_id', userId)
     .eq('id', id)
     .maybeSingle();
   if (error) throw error;
   if (!data) throw new MockError('Subject not found.', 404);
-  const row = data as unknown as StudentSubjectRow & { specification_id: string };
-  const course = mapStudentSubjectRow(row);
+  const row = data as unknown as StudentSubjectRow & { specification_id: string; exam_series: string | null };
+  const course = { ...mapStudentSubjectRow(row), exam_series: row.exam_series };
   const spec = getSavedSpecName(course);
   if (fixedMarkScheme(course, []) !== null) return { course, topics: structuredClone(AQA_ENGLISH_LANGUAGE_PAPERS) };
   if (isEnglishLiteratureSubject(course, spec)) {

@@ -1,7 +1,7 @@
 import { getSavedSpecName, type UserSubject } from '@/lib/ai/subjectConfig';
 import { leaves, linkTopics, MAX_QUESTIONS, spreadMarks, union, type Choice, type Paper, type Topic } from './model';
 import { choicesOf, fullMockStatus, realPaperName } from './realPapers';
-import { officialDates } from './examDates';
+import { EXAM_SERIES, officialDates } from './examDates';
 
 /**
  * Full mocks: a course's real papers (realPapers.ts) resolved onto its seeded syllabus.
@@ -40,7 +40,9 @@ const key = (name: string) => name.trim().toLowerCase();
 /**
  * The course's real papers on its syllabus, or why there is no full mock for it. With the
  * real exam dates known, each paper carries its date and the papers come in date order,
- * since a mock's papers are sat in order (OCR GCSE History B sits Paper 2 first).
+ * since a mock's papers are sat in order (OCR GCSE History B sits Paper 2 first). A subject
+ * the student sits in a later series gets no dates: a final mock is for this one, so one
+ * with no series chosen takes them too.
  */
 export function resolveFullMock(
   course: UserSubject,
@@ -80,7 +82,8 @@ export function resolveFullMock(
   }));
   if (missing.length)
     return { reason: "This course's syllabus is missing part of its real papers, so a full mock cannot be built.", missing };
-  const dates = officialDates(getSavedSpecName(course), today);
+  const later = course.exam_series && course.exam_series !== EXAM_SERIES;
+  const dates = later ? null : officialDates(getSavedSpecName(course), today);
   if (!dates) return { template: { papers } };
   // Stable, so papers sat on the same day keep their order.
   const dated = papers.map((paper, i) => ({ ...paper, date: dates[i] }));

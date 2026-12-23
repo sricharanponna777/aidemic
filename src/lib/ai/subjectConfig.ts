@@ -23,6 +23,9 @@ export type UserSubject = {
   exam_type: ExamType;
   spec_name?: string | null;
   spec_tier?: string | null;
+  /** The exam series the student sits it in ('June 2027'), from student_subjects.exam_series.
+   *  Read only where it is used (the mocks route), so it is often absent. */
+  exam_series?: string | null;
 };
 
 /** `paperMarks`: marks on the course's largest written exam paper, from the board's specification
