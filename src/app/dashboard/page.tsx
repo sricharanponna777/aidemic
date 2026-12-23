@@ -810,12 +810,18 @@ export default function Dashboard() {
             <div className="h-36 animate-pulse rounded-xl bg-surface-sunken" />
           ) : (
             <section className="rounded-xl bg-[color-mix(in_srgb,var(--color-accent-fg)_75%,var(--color-accent))] p-5 text-white shadow-raised dark:bg-linear-to-br dark:from-accent dark:to-accent-2">
-              <div className="flex flex-wrap items-start justify-between gap-4">
+              <div className="flex items-center justify-between gap-3">
+                <p className="font-mono text-[11px] font-medium uppercase tracking-[0.14em] opacity-80">Next step</p>
+                {subjectCount > 0 ? (
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-accent/20 px-3 py-1 text-[13px] font-semibold text-white ring-1 ring-inset ring-accent/40 dark:bg-white/20 dark:ring-white/30">
+                    <GraduationCap className="h-4 w-4" />
+                    {plural(subjectCount, "subject")} added
+                  </span>
+                ) : null}
+              </div>
+              <div className="mt-1.5 flex flex-wrap items-start justify-between gap-4">
                 <div className="min-w-0 max-w-xl">
-                  <p className="font-mono text-[11px] font-medium uppercase tracking-[0.14em] opacity-80">
-                    Next step{subjectCount > 0 ? ` \u00b7 ${plural(subjectCount, "subject")} added` : ""}
-                  </p>
-                  <h2 className="mt-1.5 text-title">{nextStep.title}</h2>
+                  <h2 className="text-title">{nextStep.title}</h2>
                   <p className="mt-1.5 text-body opacity-90">{nextStep.body}</p>
                   {metrics.motivationMessage && subjectCount > 0 ? (
                     <p className="mt-3 text-[13px] opacity-80">{metrics.motivationMessage}</p>
