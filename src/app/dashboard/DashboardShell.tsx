@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useAuth } from "@/hooks/useAuth";
-import { useTheme } from "@/hooks/useTheme";
+import { useTheme, type ThemeMode } from "@/hooks/useTheme";
 import { useUserSubjects } from "@/hooks/useUserSubjects";
 // GAMIFICATION PAUSED: import { useGamification, useRefreshOnXp } from "@/hooks/useGamification";
 import { useDueFlashcards } from "@/hooks/useDueFlashcards";
@@ -15,7 +15,6 @@ import {
   LogOut,
   Menu,
   Moon,
-  Sun,
   X,
   Zap,
   type LucideIcon,
@@ -26,6 +25,7 @@ import { SectionBreadcrumb } from "@/components/SectionBreadcrumb";
 // GAMIFICATION PAUSED: import { XpToast } from "@/components/gamification/XpToast";
 import { CommandPalette, SearchButton } from "@/components/CommandPalette";
 import { NotificationBell } from "@/components/NotificationBell";
+import { ThemeSwitch, ThemeSwitchTrack } from "@/components/ThemeSwitch";
 import { MonoLabel } from "@/components/ui/telemetry";
 // GAMIFICATION PAUSED: import { levelForXp } from "@/lib/gamification/levels";
 import {
@@ -218,7 +218,7 @@ function AccountMenu({
   onSignOut,
 }: {
   email: string;
-  theme: string;
+  theme: ThemeMode;
   onToggleTheme: () => void;
   onSignOut: () => void;
 }) {
@@ -259,17 +259,19 @@ function AccountMenu({
           className="absolute right-0 top-full z-50 mt-2 w-60 rounded-lg border border-subtle bg-surface-raised p-1.5 shadow-overlay"
         >
           <p className="truncate px-2.5 py-2 text-xs text-content-subtle">{email}</p>
+          {/* Stays open, so the switch is seen to flip. */}
           <button
             type="button"
-            role="menuitem"
-            onClick={() => {
-              onToggleTheme();
-              setOpen(false);
-            }}
+            role="menuitemcheckbox"
+            aria-checked={theme === "dark"}
+            onClick={onToggleTheme}
             className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-sm font-medium text-content-muted hover:bg-surface-sunken hover:text-content"
           >
-            {theme === "dark" ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
-            {theme === "dark" ? "Light mode" : "Dark mode"}
+            <Moon className="h-3.5 w-3.5" />
+            Dark mode
+            <span className="ml-auto">
+              <ThemeSwitchTrack theme={theme} />
+            </span>
           </button>
           <button
             type="button"
@@ -491,6 +493,8 @@ export default function DashboardShell({ children }: { children: React.ReactNode
           {brand}
         </div>
         <div className="flex items-center gap-2">
+          {/* Below 400px the bar has no room for it; the account menu still has it. */}
+          <ThemeSwitch theme={theme} onToggle={handleThemeToggle} className="max-[400px]:hidden" />
           <SearchButton />
           {isStudent && <NotificationBell />}
           <AccountMenu email={email} theme={theme} onToggleTheme={handleThemeToggle} onSignOut={handleSignOut} />
@@ -540,6 +544,7 @@ export default function DashboardShell({ children }: { children: React.ReactNode
             {/* GAMIFICATION PAUSED: {isStudent && <LeagueChip />} */}
           </div>
           <div className="flex items-center gap-2">
+            <ThemeSwitch theme={theme} onToggle={handleThemeToggle} />
             <SearchButton />
             {isStudent && <NotificationBell />}
             <AccountMenu email={email} theme={theme} onToggleTheme={handleThemeToggle} onSignOut={handleSignOut} />

@@ -2,7 +2,8 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { LogOut, Moon, Sun, Zap } from 'lucide-react';
+import { LogOut, Zap } from 'lucide-react';
+import { ThemeSwitch } from '@/components/ThemeSwitch';
 import { useAuth } from '@/hooks/useAuth';
 import { useTheme } from '@/hooks/useTheme';
 import { useAdminSchool } from '@/hooks/useSchoolAdmin';
@@ -49,14 +50,7 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
 
           <div className="flex shrink-0 items-center gap-1">
             {email && <span className="mr-2 truncate text-xs text-content-subtle max-md:hidden">{email}</span>}
-            <button
-              type="button"
-              onClick={toggleTheme}
-              aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-              className={iconButton}
-            >
-              {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-            </button>
+            <ThemeSwitch theme={theme} onToggle={toggleTheme} className="mr-1" />
             <button type="button" onClick={signOut} aria-label="Sign out" className={`${iconButton} hover:bg-danger-muted hover:text-danger`}>
               <LogOut className="h-4 w-4" />
             </button>
