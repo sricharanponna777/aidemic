@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { mutate } from 'swr';
 import { GraduationCap, Pencil, Plus, Trash2 } from 'lucide-react';
 import { buttonStyles } from '@/components/ui/button';
 import { PageLoader } from '@/components/PageLoader';
@@ -212,6 +213,12 @@ export function SubjectManager() {
     };
   }, [session?.user?.id, supabase]);
 
+  // The sidebar's "N active" count reads the shared SWR list (useUserSubjects), not this
+  // component's own state, so a change here has to revalidate it or it waits for a reload.
+  const refreshSubjectCount = () => {
+    if (session?.user?.id) void mutate(['student-subjects', session.user.id]);
+  };
+
   const handleAddSubject = async () => {
     if (!session?.user?.id) return;
     setSubjectError('');
@@ -260,6 +267,7 @@ export function SubjectManager() {
       setSubjectError(error.code === '23505' ? 'That subject is already in your list.' : 'Failed to save subject.');
     } else {
       setSubjects((prev) => [...prev, mapStudentSubjectRow(data as unknown as StudentSubjectRow)]);
+      refreshSubjectCount();
       setNewSpecName('');
       setNewSpecTier('');
     }
@@ -345,6 +353,7 @@ export function SubjectManager() {
     } else {
       const updated = mapStudentSubjectRow(data as unknown as StudentSubjectRow);
       setSubjects((prev) => prev.map((s) => (s.id === original.id ? updated : s)));
+      refreshSubjectCount();
       setEditing(null);
     }
     setEditSaving(false);
@@ -360,6 +369,7 @@ export function SubjectManager() {
       return;
     }
     setSubjects((prev) => prev.filter((s) => s.id !== id));
+    refreshSubjectCount();
   };
 
   const handleGradeChange = async (id: string, field: 'targetGrade' | 'predictedGrade', value: string) => {

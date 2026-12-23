@@ -809,7 +809,7 @@ export default function Dashboard() {
           {isLoading ? (
             <div className="h-36 animate-pulse rounded-xl bg-surface-sunken" />
           ) : (
-            <section className="rounded-xl bg-accent p-5 text-accent-fg shadow-raised dark:bg-linear-to-br dark:from-accent dark:to-accent-2">
+            <section className="rounded-xl bg-[color-mix(in_srgb,var(--color-accent-fg)_75%,var(--color-accent))] p-5 text-white shadow-raised dark:bg-linear-to-br dark:from-accent dark:to-accent-2">
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div className="min-w-0 max-w-xl">
                   <p className="font-mono text-[11px] font-medium uppercase tracking-[0.14em] opacity-80">
@@ -824,7 +824,7 @@ export default function Dashboard() {
                 {nextStep.href ? (
                   <Link
                     href={nextStep.href}
-                    className={buttonStyles({ variant: "plain", size: "md", className: "bg-accent-fg text-accent hover:opacity-90" })}
+                    className={buttonStyles({ variant: "plain", size: "md", className: "bg-white text-neutral-900 hover:bg-white/90" })}
                   >
                     {nextStep.cta}
                     <ArrowRight className="h-4 w-4" />
@@ -833,7 +833,7 @@ export default function Dashboard() {
                   <button
                     type="button"
                     onClick={nextStep.onClick}
-                    className={buttonStyles({ variant: "plain", size: "md", className: "bg-accent-fg text-accent hover:opacity-90" })}
+                    className={buttonStyles({ variant: "plain", size: "md", className: "bg-white text-neutral-900 hover:bg-white/90" })}
                   >
                     {nextStep.cta}
                     <ArrowRight className="h-4 w-4" />
