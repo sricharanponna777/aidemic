@@ -12,6 +12,7 @@ import {
   Plus,
   Radar,
   Timer,
+  Trash2,
 } from 'lucide-react';
 import { useUserSubjects } from '@/hooks/useUserSubjects';
 import { Button } from '@/components/ui/button';
@@ -70,6 +71,9 @@ export default function MocksPage() {
   const subject = subjects.find((s) => s.id === draft?.student_subject_id);
   const paper = draft?.papers.find((p) => p.id === active);
   const pending = saved && pendingPaper(saved);
+  // A paper with no topics chosen is left out when the mock is saved, so Paper 1 can be generated
+  // without setting up Paper 2. A saved mock can't be changed, so a left-out paper can't be added later.
+  const included = draft?.papers.filter((p) => p.selected.length > 0) ?? [];
   // Setup is only for a new mock, which exists only in the browser until it is saved.
   const dirty = view === 'edit' && !!draft;
 
@@ -212,7 +216,7 @@ export default function MocksPage() {
         mock = await send({
           action: 'save',
           title: draft.title,
-          papers: draft.papers,
+          papers: included,
           student_subject_id: draft.student_subject_id,
         });
         remember(mock);
@@ -448,23 +452,25 @@ export default function MocksPage() {
 
   const fixed = fixedMarkScheme(subject, paper.selected);
   // Nothing is sat yet, so only the first paper can be generated from setup.
-  const blocked = outOfOrder({ papers: draft.papers, runs: {} }, paper.id);
+  const blocked = outOfOrder({ papers: included, runs: {} }, paper.id);
   const slots = allocate(topics, paper, fixed);
   const distribution = new Map<string, number>();
   for (const slot of slots) distribution.set(slot.topic, (distribution.get(slot.topic) ?? 0) + slot.marks);
   const maxMarks = maxTotalMarks(subject);
-  const invalidPaper = draft.papers.find((p) => !validMarks(p.totalMarks, subject));
-  const unset = draft.papers.some((p) => !sittable(topics, p, subject));
+  const invalidPaper = included.find((p) => !validMarks(p.totalMarks, subject));
+  const unset = included.some((p) => !sittable(topics, p, subject));
   const today = new Date().toLocaleDateString('en-CA');
-  const dateProblem = datesProblem(draft.papers, dated, today);
+  const dateProblem = datesProblem(included, dated, today);
   const valid =
     draft.title.trim() &&
-    draft.papers.every((p) => p.name.trim()) &&
+    !!included.length &&
+    included.every((p) => p.name.trim()) &&
     !invalidPaper &&
     !!topics.length &&
     !unset &&
     !dateProblem;
-  const canGenerate = valid && !!slots.length;
+  const leftOut = draft.papers.filter((p) => !included.includes(p));
+  const canGenerate = valid && !!slots.length && included.includes(paper);
   const sidebar = (
     <>
       <PanelHeading icon={Radar}>Paper overview</PanelHeading>
@@ -529,7 +535,13 @@ export default function MocksPage() {
           {blocked && <p className="text-sm text-content-muted">{blocked}</p>}
           {unset && (
             <p className="text-sm text-content-muted">
-              Choose topics for every paper before you save. A mock can’t be changed once it’s saved.
+              Some selected topics give a paper no questions. Choose more before you save.
+            </p>
+          )}
+          {!!leftOut.length && (
+            <p className="text-sm text-content-muted">
+              {leftOut.map((p) => p.name || 'A paper').join(', ')} {leftOut.length === 1 ? 'has' : 'have'} no topics
+              and will not be in the mock. A mock can’t be changed once it’s saved.
             </p>
           )}
           {dateProblem && <p className="text-sm text-content-muted">{dateProblem}</p>}
@@ -604,20 +616,22 @@ export default function MocksPage() {
                 {p.name || 'Paper ' + (i + 1)}
               </Button>
             ))}
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={draft.papers.length >= 12}
-              onClick={() => {
-                let n = draft.papers.length + 1;
-                while (draft.papers.some((p) => p.name === 'Paper ' + n)) n++;
-                const created = newPaper(n, subject);
-                replace([...draft.papers, created], created.id);
-              }}
-            >
-              <Plus className="size-4" />
-              Add paper
-            </Button>
+            {draft.papers.length > 1 && (
+              <Button
+                variant="danger-ghost"
+                size="sm"
+                className="ml-auto"
+                onClick={() => {
+                  if (paper.selected.length && !window.confirm('Remove ' + (paper.name || 'this paper') + ' and its topics?'))
+                    return;
+                  const rest = draft.papers.filter((p) => p.id !== paper.id);
+                  replace(rest, rest[Math.max(0, draft.papers.indexOf(paper) - 1)].id);
+                }}
+              >
+                <Trash2 className="size-4" />
+                Remove paper
+              </Button>
+            )}
           </div>
           <div className="grid grid-cols-2 gap-3 text-sm font-medium sm:grid-cols-[minmax(0,1fr)_7rem_7rem_10rem]">
             <label className="col-span-2 sm:col-span-1">

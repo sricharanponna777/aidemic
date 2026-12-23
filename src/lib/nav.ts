@@ -104,8 +104,6 @@ export const STUDENT_NAV_GROUPS: NavGroup[] = [
 export type StudyLink = {
   href: string;
   label: string;
-  /** Goes round from one end of the chain to the other. */
-  loops?: boolean;
 };
 
 /** The Study section's pages in sidebar order. Each one's previous and next
@@ -115,15 +113,14 @@ export const STUDY_PAGES: StudyLink[] = STUDENT_NAV_GROUPS.filter((group) => gro
 );
 
 /** Where a study page's previous and next buttons go. The first page points
- *  back to Subjects, where studying starts, and the last page's next goes round
- *  to the first. */
+ *  back to Subjects, where studying starts, and the last page has no next. */
 export function studyNeighbours(href: string): { back: StudyLink[]; next: StudyLink[] } | null {
   const index = STUDY_PAGES.findIndex((page) => page.href === href);
   if (index < 0) return null;
   const last = STUDY_PAGES.length - 1;
   return {
     back: index === 0 ? [{ href: "/dashboard/subjects", label: "Subjects" }] : [STUDY_PAGES[index - 1]],
-    next: index === last ? [{ ...STUDY_PAGES[0], loops: true }] : [STUDY_PAGES[index + 1]],
+    next: index === last ? [] : [STUDY_PAGES[index + 1]],
   };
 }
 

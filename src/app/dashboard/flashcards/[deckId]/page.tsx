@@ -355,7 +355,7 @@ export default function DeckPage() {
         actions={
           <>
             <Chip>● {deck.card_count || cards.length} cards</Chip>
-            <Chip tone={dueCards > 0 ? 'warning' : 'neutral'}>{dueCards} due now</Chip>
+            <Chip tone={dueCards > 0 ? 'warning' : 'neutral'}>{dueCards > 0 ? `${dueCards} due now` : 'No cards are due'}</Chip>
             {deck.ai_generated ? <Chip tone="xp">AI deck</Chip> : null}
           </>
         }

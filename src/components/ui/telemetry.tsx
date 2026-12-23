@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, ArrowRight, RotateCw, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, ArrowRight, type LucideIcon } from 'lucide-react';
 import { studyNeighbours } from '@/lib/nav';
 import { buttonStyles } from './button';
 
@@ -194,7 +194,7 @@ export function PageLinks({ page }: { page: string }) {
         {links.next.map((link) => (
           <Link key={link.href} href={link.href} className={style}>
             {link.label}
-            {link.loops ? <RotateCw className="size-4" /> : <ArrowRight className="size-4" />}
+            <ArrowRight className="size-4" />
           </Link>
         ))}
       </div>

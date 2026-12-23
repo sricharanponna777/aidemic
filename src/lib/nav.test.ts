@@ -29,10 +29,8 @@ describe("study page chain", () => {
     expect(studyNeighbours("/dashboard/notes")?.back).toEqual([{ href: "/dashboard/subjects", label: "Subjects" }]);
   });
 
-  it("points Mocks round to Notes", () => {
-    expect(studyNeighbours("/dashboard/mocks")?.next).toEqual([
-      { href: "/dashboard/notes", label: "Notes", loops: true },
-    ]);
+  it("gives Mocks, the last page, no next", () => {
+    expect(studyNeighbours("/dashboard/mocks")?.next).toEqual([]);
   });
 
   it("has no neighbours for a page outside the chain", () => {

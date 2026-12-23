@@ -176,17 +176,6 @@ export default function Flashcards() {
         <Stat label="Due now" value={stats.dueNow} tone={stats.dueNow > 0 ? 'warning' : 'default'} />
         <Stat label="AI decks" value={stats.aiDecks} />
       </div>
-      <Panel className="space-y-2">
-        <p className="text-sm font-semibold text-content">Make a deck</p>
-        <Button variant="secondary" onClick={() => setShowCreate(true)} className="w-full justify-center">
-          <Plus className="h-4 w-4" />
-          New deck
-        </Button>
-        <Link href="/dashboard/flashcards/ai" className={buttonStyles({ variant: 'secondary', className: 'w-full justify-center' })}>
-          <Sparkles className="h-4 w-4 text-accent" />
-          Generate with AI
-        </Link>
-      </Panel>
       <Panel>
         <p className="text-sm font-semibold text-content">Ready to revise?</p>
         <p className="mt-1 text-[13px] text-content-subtle">
@@ -217,6 +206,14 @@ export default function Flashcards() {
         description="Build flashcards from what you learned."
         actions={
           <>
+            <Link href="/dashboard/flashcards/ai" className={buttonStyles({ size: 'lg' })}>
+              <Sparkles className="h-4 w-4" />
+              Generate with AI
+            </Link>
+            <Button variant="outline" size="lg" onClick={() => setShowCreate(true)}>
+              <Plus className="h-4 w-4" />
+              New deck
+            </Button>
             <Chip>● {stats.totalDecks} decks</Chip>
             <Chip tone={stats.dueNow > 0 ? 'warning' : 'neutral'}>
               <Layers className="h-3 w-3" /> {stats.dueNow} due now
