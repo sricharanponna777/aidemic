@@ -71,6 +71,22 @@ export async function POST(request: Request) {
       (lastEvent as { created_at: string } | null)?.created_at ?? null
     );
 
+    // Changing a rating replaces it. Without this a mis-clicked green corrected
+    // to red would keep counting toward mastery beside the red, the same
+    // leftover that clearing a rating withdraws (DELETE below).
+    if (previousRating && previousRating !== rating) {
+      const { error: withdrawError } = await admin
+        .from('mastery_events')
+        .delete()
+        .eq('user_id', userId)
+        .eq('subtopic_id', subtopicId)
+        .eq('source', 'self_rating');
+      if (withdrawError) return NextResponse.json({ error: 'Could not save your rating.' }, { status: 500 });
+
+      const eventsLeft = await rebuildSubtopicMastery(admin, userId, subtopicId);
+      if (eventsLeft === null) return NextResponse.json({ error: 'Could not save your rating.' }, { status: 500 });
+    }
+
     if (emit) {
       // Ahead of the label write on purpose: recordMasteryEvents upserts the
       // whole derived row, so a self_rating set first would be overwritten by

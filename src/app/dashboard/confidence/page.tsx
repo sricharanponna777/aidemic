@@ -721,7 +721,7 @@ function LeafNode({
               disabled={saving}
               onClick={() => onRate(leaf.id, rating)}
               aria-pressed={selected === rating}
-              title={selected === rating ? 'Click again to clear' : RATING_HINT[rating]}
+              title={selected === rating ? 'Click again to clear' : selected ? `Change to ${RATING_LABEL[rating]}: ${RATING_HINT[rating]}` : RATING_HINT[rating]}
               className={`rounded-md border px-3 py-1.5 font-mono text-xs font-semibold transition disabled:opacity-60 ${ratingTone(rating, selected === rating)}`}
             >
               {RATING_LABEL[rating]}
