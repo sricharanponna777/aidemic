@@ -6,14 +6,21 @@ import { createClient } from "@/lib/supabase-client";
 import {
   AlertTriangle,
   ArrowRight,
+  BookOpen,
   Brain,
+  CalendarDays,
+  Compass,
   GraduationCap,
+  Headphones,
   Layers,
   LayoutDashboard,
+  ListChecks,
+  PenLine,
   Radar,
   Sparkles,
   Target,
   Trophy,
+  type LucideIcon,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -36,8 +43,7 @@ import { BarChart } from "@/components/ui/charts";
 import { countLeeches } from "@/lib/leeches";
 import { countDueCards } from "@/lib/flashcardsDue";
 import { rankWeaknesses, trendLabel, type RankedWeakness } from "@/lib/weaknesses";
-import { GetStartedChecklist } from "@/components/GetStartedChecklist";
-import { loadStudentChecklist, type ChecklistItem } from "@/lib/onboarding/checklist";
+import { GROUP_ICONS } from "@/lib/nav";
 
 type RecentSession = {
   id: string;
@@ -91,6 +97,7 @@ type DashboardMetrics = {
   recentPracticeAttempts: RecentPracticeAttempt[];
   topWeaknesses: WeaknessEntry[];
   examAttemptsCount: number;
+  mockAttemptsCount: number;
   primaryExamType: ExamType | null;
   latestPracticePercentage: number | null;
   latestPracticeGrade: string | null;
@@ -141,7 +148,7 @@ const emptyMetrics: DashboardMetrics = {
   deckCount: 0, totalCards: 0, dueCards: 0, reviewedCards: 0,
   sessionsCompleted: 0, totalStudyMinutes: 0,
   cardsStudied: 0, studyStreak: 0,
-  recentSessions: [], recentPracticeAttempts: [], topWeaknesses: [], examAttemptsCount: 0,
+  recentSessions: [], recentPracticeAttempts: [], topWeaknesses: [], examAttemptsCount: 0, mockAttemptsCount: 0,
   primaryExamType: null, latestPracticePercentage: null, latestPracticeGrade: null,
   subjectPredictedGrades: [],
   retentionRate: 0, cardsStudiedToday: 0,
@@ -241,20 +248,23 @@ const buildActivitySeries = (
   return series;
 };
 
-const weaknessTrendStyles = (trend: RankedWeakness["trend"]) => {
-  const tone =
-    trend === "worsening"
-      ? "bg-danger-muted text-danger"
-      : trend === "improving"
-        ? "bg-success-muted text-success"
-        : trend === "new"
-          ? "bg-info-muted text-info"
-          : "bg-warning-muted text-warning";
-  return `shrink-0 rounded-md px-2 py-0.5 font-mono text-[11px] font-semibold ${tone}`;
-};
-
 const formatLastSeen = (daysAgo: number) =>
   daysAgo <= 0 ? "last seen today" : daysAgo === 1 ? "last seen yesterday" : `last seen ${daysAgo}d ago`;
+
+type StageKey = "learn" | "review" | "practice" | "improve" | "mocks";
+
+type StageLink = { href: string; label: string; icon: LucideIcon };
+
+type NextStep = {
+  stage: StageKey | null;
+  title: string;
+  body: string;
+  cta: string;
+  href?: string;
+  onClick?: () => void;
+};
+
+const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
 
 export default function Dashboard() {
   const { session, profile, isLoading: isAuthLoading } = useAuth();
@@ -265,8 +275,6 @@ export default function Dashboard() {
   const [isGeneratingFlashcards, setIsGeneratingFlashcards] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [checklist, setChecklist] = useState<ChecklistItem[]>([]);
-  const [isChecklistLoading, setIsChecklistLoading] = useState(true);
   const isTeacher = profile?.role === "teacher";
   const isParent = profile?.role === "parent";
 
@@ -274,24 +282,6 @@ export default function Dashboard() {
     if (isTeacher) router.replace("/dashboard/teacher");
     else if (isParent) router.replace("/dashboard/parent");
   }, [isTeacher, isParent, router]);
-
-  // Kept out of the main dashboard load: five head-only counts are cheap, and
-  // folding them in would delay every metric behind them.
-  useEffect(() => {
-    const userId = session?.user?.id;
-    if (!userId || isTeacher || isParent) return;
-    let cancelled = false;
-    const load = async () => {
-      const items = await loadStudentChecklist(createClient(), userId);
-      if (cancelled) return;
-      setChecklist(items);
-      setIsChecklistLoading(false);
-    };
-    void load();
-    return () => {
-      cancelled = true;
-    };
-  }, [session?.user?.id, isTeacher, isParent]);
 
   useEffect(() => {
     const loadDashboard = async () => {
@@ -504,6 +494,7 @@ export default function Dashboard() {
           recentPracticeAttempts,
           topWeaknesses,
           examAttemptsCount: attempts.length,
+          mockAttemptsCount: attempts.filter((attempt) => attempt.attempt_mode === "mock").length,
           primaryExamType,
           retentionRate,
           cardsStudiedToday,
@@ -578,6 +569,123 @@ export default function Dashboard() {
   // Held back until the metrics land: `metrics` starts empty, so testing the
   // count alone greets every returning user as a first-timer while loading.
   const hasNoPractice = !isLoading && metrics.examAttemptsCount === 0;
+
+  // One recommendation drives both the banner and which roadmap stage is open,
+  // so the two can never point at different things.
+  const subjectCount = subjectLookup.length;
+  const focus = metrics.topWeaknesses[0];
+  const nextStep: NextStep =
+    subjectCount === 0
+      ? {
+          stage: null,
+          title: "Add your subjects",
+          body: "Pick your qualification, board and tier. Everything else is generated against them.",
+          cta: "Add subjects",
+          href: "/dashboard/subjects",
+        }
+      : metrics.dueCards > 0
+        ? {
+            stage: "review",
+            title: `${plural(metrics.dueCards, "card")} due for review`,
+            body: "Spaced repetition has queued these for today. A few minutes now keeps them from being forgotten.",
+            cta: "Start review",
+            href: "/dashboard/daily-review",
+          }
+        : focus
+          ? {
+              stage: "improve",
+              title: `Fix \u201c${focus.tag}\u201d`,
+              body: `${focus.subjects.map(getSubjectLabel).join(", ")} \u00b7 ${trendLabel(focus.trend)} \u00b7 seen ${focus.count}\u00d7, ${formatLastSeen(focus.lastSeenDaysAgo)}.`,
+              cta: "Practice this topic",
+              onClick: () => handlePracticeWeakness(focus),
+            }
+          : metrics.examAttemptsCount === 0 && metrics.deckCount === 0
+            ? {
+                stage: "learn",
+                title: "Learn your first topic",
+                body: "Read a study note, build a flashcard deck or listen to a podcast on a topic from your specification.",
+                cta: "Open study notes",
+                href: "/dashboard/notes",
+              }
+            : metrics.examAttemptsCount === 0
+              ? {
+                  stage: "practice",
+                  title: "Sit your first Smart Practice",
+                  body: "A short set of exam-board questions, marked against the mark scheme with a predicted grade.",
+                  cta: "Start practice",
+                  href: "/dashboard/ai-questions",
+                }
+              : {
+                  stage: "practice",
+                  title: "Keep practising",
+                  body: "Every marked attempt sharpens your predicted grades and shows what to fix next.",
+                  cta: "Start practice",
+                  href: "/dashboard/ai-questions",
+                };
+
+  const stages: {
+    key: StageKey;
+    title: string;
+    description: string;
+    href: string;
+    status: string;
+    links: StageLink[];
+  }[] = [
+    {
+      key: "learn",
+      title: "Learn",
+      description: "Study notes, flashcards and podcasts",
+      href: "/dashboard/notes",
+      status: metrics.deckCount > 0 ? `${plural(metrics.deckCount, "deck")} \u00b7 ${plural(metrics.totalCards, "card")}` : "Not started",
+      links: [
+        { href: "/dashboard/notes", label: "Study notes", icon: BookOpen },
+        { href: "/dashboard/flashcards", label: "Flashcards", icon: Layers },
+        { href: "/dashboard/podcasts", label: "Podcasts", icon: Headphones },
+      ],
+    },
+    {
+      key: "review",
+      title: "Review",
+      description: "Flashcards and spaced repetition",
+      href: "/dashboard/daily-review",
+      status: metrics.dueCards > 0 ? `${metrics.dueCards} due` : metrics.sessionsCompleted > 0 ? "Up to date" : "Not started",
+      links: [
+        { href: "/dashboard/daily-review", label: "Daily Review", icon: ListChecks },
+        { href: "/dashboard/study-sessions", label: "Flashcard Revision", icon: Brain },
+        { href: "/dashboard/planner", label: "Planner", icon: CalendarDays },
+      ],
+    },
+    {
+      key: "practice",
+      title: "Practice",
+      description: "Exam-style questions, on screen or on paper",
+      href: "/dashboard/ai-questions",
+      status:
+        metrics.examAttemptsCount > 0
+          ? `${plural(metrics.examAttemptsCount, "attempt")}${metrics.latestPracticePercentage === null ? "" : ` \u00b7 latest ${metrics.latestPracticePercentage}%`}`
+          : "Not started",
+      links: [
+        { href: "/dashboard/ai-questions", label: "Smart Practice", icon: Target },
+        { href: "/dashboard/blurt", label: "Blurting", icon: PenLine },
+      ],
+    },
+    {
+      key: "improve",
+      title: "Improve",
+      description: "Correct mistakes and strengthen weak topics",
+      href: "/dashboard/exam-coach",
+      status: focus ? plural(metrics.topWeaknesses.length, "weak area") : metrics.examAttemptsCount > 0 ? "No weak areas found" : "No evidence yet",
+      links: [{ href: "/dashboard/exam-coach", label: "Exam Coach", icon: Compass }],
+    },
+    {
+      key: "mocks",
+      title: "Mocks",
+      description: "Timed papers under exam conditions",
+      href: "/dashboard/mocks",
+      status: metrics.mockAttemptsCount > 0 ? `${metrics.mockAttemptsCount} marked` : "Not started",
+      links: [{ href: "/dashboard/mocks", label: "Open Mocks", icon: GraduationCap }],
+    },
+  ];
 
   if (isAuthLoading || isTeacher || isParent) return null;
 
@@ -676,7 +784,6 @@ export default function Dashboard() {
         }
         actions={
           <>
-            <Chip>● {isLoading ? "…" : metrics.examAttemptsCount} practice attempts</Chip>
             {metrics.dueCards > 0 ? (
               <Chip tone="warning">
                 <Layers className="h-3 w-3" /> {metrics.dueCards} cards due
@@ -698,80 +805,133 @@ export default function Dashboard() {
         )}
 
         <div className="space-y-6 p-5">
-          <GetStartedChecklist items={checklist} loading={isChecklistLoading} />
-
-          {/* Recommended Next Step (fed by weakness_tags + due reviews, not a static checklist) */}
-          <section>
-            <PanelHeading icon={Sparkles} className="mb-3">
-              Recommended next step
-            </PanelHeading>
-            {isLoading ? (
-              <div className="space-y-3">
-                <div className="h-4 w-3/4 animate-pulse rounded bg-surface-sunken" />
-                <div className="h-24 animate-pulse rounded-lg bg-surface-sunken" />
-              </div>
-            ) : (
-              <div className="flex gap-3 rounded-lg border border-subtle bg-surface-sunken p-4">
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-subtle bg-surface text-content-subtle">
-                  <Target className="h-4 w-4" />
-                </span>
-                <div className="min-w-0 flex-1">
-                  {metrics.topWeaknesses[0] ? (
-                    <>
-                      <div className="flex flex-wrap items-start justify-between gap-2">
-                        <MonoLabel>Focus on this next</MonoLabel>
-                        <span className={weaknessTrendStyles(metrics.topWeaknesses[0].trend)}>
-                          {trendLabel(metrics.topWeaknesses[0].trend)}
-                        </span>
-                      </div>
-                      <p className="mt-1 text-body font-semibold text-content">&ldquo;{metrics.topWeaknesses[0].tag}&rdquo;</p>
-                      <p className="mt-1 font-mono text-xs text-content-subtle">
-                        {metrics.topWeaknesses[0].subjects.map(getSubjectLabel).join(", ")} · seen {metrics.topWeaknesses[0].count}× ·{" "}
-                        {formatLastSeen(metrics.topWeaknesses[0].lastSeenDaysAgo)}
-                      </p>
-                      <div className="mt-3 flex flex-wrap gap-2">
-                        <button
-                          type="button"
-                          onClick={() => handlePracticeWeakness(metrics.topWeaknesses[0])}
-                          className={buttonStyles({ variant: "primary", size: "sm" })}
-                        >
-                          Practice this topic
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleGenerateWeaknessFlashcards(metrics.topWeaknesses[0])}
-                          disabled={isGeneratingFlashcards}
-                          className={buttonStyles({ variant: "secondary", size: "sm" })}
-                        >
-                          {isGeneratingFlashcards ? "Generating..." : "Generate flashcards"}
-                        </button>
-                      </div>
-                    </>
-                  ) : metrics.dueCards > 0 ? (
-                    // Daily Review, not study-sessions: this count is across every
-                    // deck, and a study session is one deck at a time, so the
-                    // number the student clicked was never the one they then saw.
-                    <Link href="/dashboard/daily-review" className="flex items-center justify-between gap-3 text-body font-semibold text-content hover:text-accent">
-                      {metrics.dueCards} cards are due for review
-                      <ArrowRight className="h-4 w-4" />
-                    </Link>
-                  ) : metrics.examAttemptsCount === 0 ? (
-                    <Link href="/dashboard/ai-questions" className="flex items-center justify-between gap-3 text-body font-semibold text-content hover:text-accent">
-                      Take your first Smart Practice test to get personalised recommendations
-                      <ArrowRight className="h-4 w-4" />
-                    </Link>
-                  ) : (
-                    <Link href="/dashboard/ai-questions" className="flex items-center justify-between gap-3 text-body font-semibold text-content hover:text-accent">
-                      Keep practising to sharpen your predicted grades
-                      <ArrowRight className="h-4 w-4" />
-                    </Link>
-                  )}
-                  {metrics.motivationMessage ? (
-                    <p className="mt-3 border-t border-subtle pt-3 text-[13px] text-content-subtle">{metrics.motivationMessage}</p>
+          {/* Next step: the one thing to do now */}
+          {isLoading ? (
+            <div className="h-36 animate-pulse rounded-xl bg-surface-sunken" />
+          ) : (
+            <section className="rounded-xl bg-accent p-5 text-accent-fg shadow-raised dark:bg-linear-to-br dark:from-accent dark:to-accent-2">
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div className="min-w-0 max-w-xl">
+                  <p className="font-mono text-[11px] font-medium uppercase tracking-[0.14em] opacity-80">
+                    Next step{subjectCount > 0 ? ` \u00b7 ${plural(subjectCount, "subject")} added` : ""}
+                  </p>
+                  <h2 className="mt-1.5 text-title">{nextStep.title}</h2>
+                  <p className="mt-1.5 text-body opacity-90">{nextStep.body}</p>
+                  {metrics.motivationMessage && subjectCount > 0 ? (
+                    <p className="mt-3 text-[13px] opacity-80">{metrics.motivationMessage}</p>
                   ) : null}
                 </div>
+                {nextStep.href ? (
+                  <Link
+                    href={nextStep.href}
+                    className={buttonStyles({ variant: "plain", size: "md", className: "bg-accent-fg text-accent hover:opacity-90" })}
+                  >
+                    {nextStep.cta}
+                    <ArrowRight className="h-4 w-4" />
+                  </Link>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={nextStep.onClick}
+                    className={buttonStyles({ variant: "plain", size: "md", className: "bg-accent-fg text-accent hover:opacity-90" })}
+                  >
+                    {nextStep.cta}
+                    <ArrowRight className="h-4 w-4" />
+                  </button>
+                )}
               </div>
-            )}
+            </section>
+          )}
+
+          {/* Learning roadmap: the same five stages as the sidebar, in order */}
+          <section>
+            <PanelHeading icon={Sparkles} className="mb-3">
+              My learning roadmap
+            </PanelHeading>
+            <ol className="relative space-y-3">
+              <span aria-hidden="true" className="absolute bottom-6 left-[1.0625rem] top-6 w-px bg-subtle" />
+              {stages.map((stage) => {
+                const Icon = GROUP_ICONS[stage.title] ?? Target;
+                const isNext = !isLoading && nextStep.stage === stage.key;
+                return (
+                  <li key={stage.key} className="relative">
+                    <div className="flex gap-3">
+                      <span
+                        className={`relative z-10 flex h-9 w-9 shrink-0 items-center justify-center rounded-full border ${
+                          isNext ? "border-transparent bg-accent text-accent-fg" : "border-subtle bg-surface text-content-subtle"
+                        }`}
+                      >
+                        <Icon className="h-4 w-4" aria-hidden="true" />
+                      </span>
+                      <div className="min-w-0 flex-1 space-y-2">
+                        <Link
+                          href={stage.href}
+                          className={`flex items-center justify-between gap-3 rounded-xl border px-4 py-3 transition-colors ${
+                            isNext
+                              ? "border-accent bg-accent-muted"
+                              : "border-subtle bg-surface hover:bg-surface-sunken"
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <p className="text-body font-semibold text-content">{stage.title}</p>
+                            <p className="text-[13px] text-content-subtle">{stage.description}</p>
+                          </div>
+                          <div className="flex shrink-0 flex-col items-end gap-1 text-right">
+                            {isNext ? <Chip tone="inverse">Up next</Chip> : null}
+                            <span
+                              className={`font-mono text-[11px] ${
+                                stage.key === "review" && metrics.dueCards > 0 ? "font-semibold text-warning" : "text-content-subtle"
+                              }`}
+                            >
+                              {isLoading ? "\u2026" : stage.status}
+                            </span>
+                          </div>
+                        </Link>
+
+                        {isNext && (
+                          <div className="space-y-2">
+                            <div className="grid gap-2 sm:grid-cols-[repeat(auto-fit,minmax(9rem,1fr))]">
+                              {stage.links.map((link) => {
+                                const LinkIcon = link.icon;
+                                return (
+                                  <Link
+                                    key={link.href}
+                                    href={link.href}
+                                    className="flex items-center justify-center gap-2 rounded-xl border border-subtle bg-surface px-3 py-3 text-body font-semibold text-content transition-colors hover:bg-surface-sunken"
+                                  >
+                                    <LinkIcon className="h-4 w-4 text-content-subtle" aria-hidden="true" />
+                                    {link.label}
+                                  </Link>
+                                );
+                              })}
+                            </div>
+                            {stage.key === "improve" && focus ? (
+                              <div className="flex flex-wrap gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => handlePracticeWeakness(focus)}
+                                  className={buttonStyles({ variant: "primary", size: "sm" })}
+                                >
+                                  Practice this topic
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleGenerateWeaknessFlashcards(focus)}
+                                  disabled={isGeneratingFlashcards}
+                                  className={buttonStyles({ variant: "secondary", size: "sm" })}
+                                >
+                                  {isGeneratingFlashcards ? "Generating..." : "Generate flashcards"}
+                                </button>
+                              </div>
+                            ) : null}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </li>
+                );
+              })}
+            </ol>
           </section>
 
           <section>
