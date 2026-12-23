@@ -5,9 +5,10 @@ import { useAuth } from "@/hooks/useAuth";
 import { createClient } from "@/lib/supabase-client";
 import { ThemeMode, hasChosenTheme, useTheme } from "@/hooks/useTheme";
 import { useRouter } from "next/navigation";
-import { BookOpen, Compass, ListChecks, LogOut, Moon, Radar, Settings as SettingsIcon, Sun, Target } from "lucide-react";
+import { BookOpen, Compass, ListChecks, LogOut, Moon, Radar, Settings as SettingsIcon, Target } from "lucide-react";
 import { useEffect, useState } from "react";
 import { buttonStyles } from "@/components/ui/button";
+import { ThemeSwitch } from "@/components/ThemeSwitch";
 import { Alert, fieldStyles } from "@/components/ui/field";
 import { PageHeader } from "@/components/ui/feedback";
 import { Chip, MonoLabel, Panel, PanelHeading, Workspace, WorkspaceBody } from "@/components/ui/telemetry";
@@ -358,35 +359,19 @@ export default function Settings() {
 
 
       <SettingsCard title="Appearance" description="Pick the mode that feels best for your reviews.">
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          {(
-            [
-              { mode: "light" as const, icon: Sun, label: "Light mode", hint: "Higher brightness with crisp contrast." },
-              { mode: "dark" as const, icon: Moon, label: "Dark mode", hint: "Lower glare for long, late-night sessions." },
-            ]
-          ).map(({ mode, icon: Icon, label, hint }) => (
-            <button
-              key={mode}
-              type="button"
-              onClick={() => handleThemeChange(mode)}
-              aria-pressed={theme === mode}
-            className={buttonStyles({
-                variant: "plain",
-                size: "none",
-                className: `flex-col items-start rounded-field border p-4 text-left transition-colors ${
-                  theme === mode
-                    ? "border-accent bg-accent-muted"
-                    : "border-subtle bg-surface-sunken hover:border-strong"
-                }`,
-              })}
-            >
-            <span className="flex items-center gap-2 font-semibold text-content">
-              <Icon className={`h-4 w-4 ${mode === "light" ? "text-warning" : "text-accent"}`} />
-                {label}
-              </span>
-              <p className="mt-1 text-caption text-content-subtle">{hint}</p>
-            </button>
-          ))}
+        <div className="flex items-center justify-between gap-4 rounded-field border border-subtle bg-surface-sunken p-4">
+          <div>
+            <p className="flex items-center gap-2 font-semibold text-content">
+              <Moon className="h-4 w-4 text-accent" />
+              Dark mode
+            </p>
+            <p className="mt-1 text-caption text-content-subtle">
+              {theme === "dark"
+                ? "Lower glare for long, late-night sessions."
+                : "Off: light mode, with higher brightness and crisp contrast."}
+            </p>
+          </div>
+          <ThemeSwitch theme={theme} onToggle={() => handleThemeChange(theme === "dark" ? "light" : "dark")} />
         </div>
         <p className="mt-3 text-caption text-content-subtle">
           {isThemeSaving ? "Saving preference…" : "Preference is saved to your profile."}
