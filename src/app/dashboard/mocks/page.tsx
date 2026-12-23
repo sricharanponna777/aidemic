@@ -1,11 +1,11 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   ArrowRight,
   BookOpen,
+  CalendarDays,
   Check,
   Clock,
   FileText,
@@ -14,8 +14,8 @@ import {
   Timer,
 } from 'lucide-react';
 import { useUserSubjects } from '@/hooks/useUserSubjects';
-import { Button, buttonStyles } from '@/components/ui/button';
-import { PageHeader, EmptyState } from '@/components/ui/feedback';
+import { Button } from '@/components/ui/button';
+import { PageHeader } from '@/components/ui/feedback';
 import { fieldStyles } from '@/components/ui/field';
 import { Workspace, WorkspaceBody, PageLinks, PanelHeading, Panel, Chip, MonoLabel } from '@/components/ui/telemetry';
 import { getPaperCount, getSubjectLabel, getSavedSpecLabel } from '@/lib/ai/subjectConfig';
@@ -36,11 +36,11 @@ import {
   type Topic,
   type Summary,
 } from '@/lib/mocks/model';
-import { fullMockStatus } from '@/lib/mocks/realPapers';
 import { paperPath } from '@/lib/papers/constants';
 import type { FullTemplate } from '@/lib/mocks/full';
 import { Syllabus } from './Syllabus';
 import { FullMockSetup } from './FullMockSetup';
+import { NewMock } from './NewMock';
 import { MockPapers } from './MockPapers';
 import { Sitting, Results } from './Sitting';
 import { readMock, request, message, send } from './client';
@@ -49,7 +49,12 @@ export default function MocksPage() {
   const router = useRouter();
   const { subjects, isLoading, error: subjectError } = useUserSubjects();
   const [view, setView] = useState<'list' | 'new' | 'full' | 'papers' | 'edit' | 'review'>('list');
-  const [fullSetup, setFullSetup] = useState<{ subjectId: string; template: FullTemplate } | null>(null);
+  const [fullSetup, setFullSetup] = useState<{
+    subjectId: string;
+    template: FullTemplate;
+    title: string;
+    scheduled: string | null;
+  } | null>(null);
   const [list, setList] = useState<Summary[] | null>(null);
   const [saved, setSaved] = useState<Mock | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -120,7 +125,7 @@ export default function MocksPage() {
     return () => clearTimeout(init);
   }, [loadList, open]);
 
-  async function create(subjectId: string) {
+  async function create(subjectId: string, title: string, scheduled: string | null) {
     const course = subjects.find((s) => s.id === subjectId);
     if (!course) return;
     setBusy('Loading syllabus…');
@@ -129,7 +134,7 @@ export default function MocksPage() {
     try {
       const syllabus = await request<Topic[]>('/api/mocks?subject=' + course.id);
       const papers = Array.from({ length: Math.max(1, getPaperCount(course)) }, (_, i) => newPaper(i + 1, course));
-      setDraft({ title: getSubjectLabel(course.subject) + ' mock', student_subject_id: course.id, papers });
+      setDraft({ title, student_subject_id: course.id, papers, scheduled_for: scheduled });
       setSaved(null);
       setActive(papers[0].id);
       setTopics(syllabus);
@@ -142,13 +147,13 @@ export default function MocksPage() {
     }
   }
 
-  async function startFull(subjectId: string) {
+  async function startFull(subjectId: string, title: string, scheduled: string | null) {
     setBusy('Loading the real papers…');
     setError('');
     setNotice('');
     try {
       const template = await request<FullTemplate>('/api/mocks?full=1&subject=' + subjectId);
-      setFullSetup({ subjectId, template });
+      setFullSetup({ subjectId, template, title, scheduled });
       setView('full');
       window.history.replaceState(null, '', window.location.pathname);
     } catch (e) {
@@ -163,7 +168,13 @@ export default function MocksPage() {
     setBusy('Creating your full mock…');
     setError('');
     try {
-      const mock = await send({ action: 'create-full', student_subject_id: fullSetup.subjectId, title, choices });
+      const mock = await send({
+        action: 'create-full',
+        student_subject_id: fullSetup.subjectId,
+        title,
+        choices,
+        scheduled_for: fullSetup.scheduled,
+      });
       remember(mock);
       setActive(mock.papers[0].id);
       setFullSetup(null);
@@ -198,6 +209,7 @@ export default function MocksPage() {
           title: draft.title,
           papers: draft.papers,
           student_subject_id: draft.student_subject_id,
+          scheduled_for: draft.scheduled_for ?? null,
         });
         remember(mock);
         // A saved mock cannot be edited, so leave setup now: if generating fails, it is
@@ -325,7 +337,7 @@ export default function MocksPage() {
         {feedback}
         <FullMockSetup
           template={fullSetup.template}
-          defaultTitle={(course ? getSubjectLabel(course.subject) + ' ' : '') + 'full mock'}
+          defaultTitle={fullSetup.title}
           busy={!!busy}
           create={createFull}
         />
@@ -337,12 +349,12 @@ export default function MocksPage() {
     return (
       <Workspace>
         <PageHeader
-          title={view === 'new' ? 'Create a mock' : 'Mocks'}
+          title={view === 'new' ? 'Create new mock' : 'Mocks'}
           icon={Timer}
-          eyebrow="Mocks"
+          eyebrow={view === 'new' ? 'Mocks / New mock' : 'Mocks'}
           description={
             view === 'new'
-              ? 'A full mock is the real exam: every paper, with its topics, marks and time. A custom mock is one you design.'
+              ? 'Choose which round of mocks this is, the subject and the day your school sits it.'
               : undefined
           }
           className="border-b border-subtle"
@@ -383,6 +395,14 @@ export default function MocksPage() {
                     {m.title}
                     <span className="mt-1 flex flex-wrap items-center gap-2 text-xs font-normal text-content-muted">
                       {m.kind === 'full' && <Chip>Full mock</Chip>}
+                      {m.scheduled_for && (
+                        <Chip>
+                          <CalendarDays className="size-3" />
+                          {new Intl.DateTimeFormat('en', { day: 'numeric', month: 'short', year: 'numeric' }).format(
+                            new Date(`${m.scheduled_for}T00:00:00`)
+                          )}
+                        </Chip>
+                      )}
                       {subjects.find((s) => s.id === m.student_subject_id)?.spec_name}
                     </span>
                   </button>
@@ -396,53 +416,14 @@ export default function MocksPage() {
           </div>
         )}
         {view === 'new' && (
-          <div className="space-y-4 p-5">
-            {isLoading ? (
-              <p>Loading subjects…</p>
-            ) : !subjects.length ? (
-              <EmptyState
-                title="Add a subject first"
-                description="Your course determines which topics you can choose."
-                action={
-                  <Link href="/dashboard/subjects" className={buttonStyles()}>
-                    Add subjects
-                  </Link>
-                }
-              />
-            ) : (
-              subjects.map((s) => {
-                const full = fullMockStatus(s);
-                return (
-                  <div
-                    key={s.id}
-                    className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-subtle p-4"
-                  >
-                    <span className="min-w-0 flex-1 basis-56">
-                      <span className="block font-semibold">{getSubjectLabel(s.subject)}</span>
-                      <span className="text-sm text-content-muted">{getSavedSpecLabel(s)}</span>
-                      {full && !full.available && (
-                        <span className="mt-1 block text-xs text-content-subtle">
-                          Full mock not available yet. {full.reason}
-                        </span>
-                      )}
-                    </span>
-                    <span className="flex flex-wrap gap-2">
-                      <Button variant="secondary" disabled={!!busy} onClick={() => create(s.id)}>
-                        <Plus className="size-4" />
-                        Custom mock
-                      </Button>
-                      {full?.available && (
-                        <Button disabled={!!busy} onClick={() => startFull(s.id)}>
-                          <Plus className="size-4" />
-                          Full mock
-                        </Button>
-                      )}
-                    </span>
-                  </div>
-                );
-              })
-            )}
-          </div>
+          <NewMock
+            subjects={subjects}
+            isLoading={isLoading}
+            busy={!!busy}
+            next={(subjectId, title, scheduled, full) =>
+              full ? startFull(subjectId, title, scheduled) : create(subjectId, title, scheduled)
+            }
+          />
         )}
       </Workspace>
     );

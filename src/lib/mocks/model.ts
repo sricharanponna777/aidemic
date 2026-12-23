@@ -60,7 +60,14 @@ export type Paper = {
 };
 /** `full`: every real paper of the course, built by the server and fixed once created. */
 export type MockKind = 'custom' | 'full';
-export type Draft = { title: string; student_subject_id: string; papers: Paper[]; kind?: MockKind };
+export type Draft = {
+  title: string;
+  student_subject_id: string;
+  papers: Paper[];
+  kind?: MockKind;
+  /** The day the school sits it (YYYY-MM-DD), counted down on the planner. Set at creation only. */
+  scheduled_for?: string | null;
+};
 export type Report = {
   totalMarksAwarded: number;
   totalAvailableMarks: number;
@@ -92,7 +99,16 @@ export type RunView = {
 export type Mock = Draft & { id: string; version: number; runs: Record<string, RunView>; now: number };
 export type Summary = Pick<Mock, 'id' | 'title' | 'version' | 'student_subject_id' | 'kind'> & {
   in_progress: boolean;
+  scheduled_for: string | null;
 };
+/** A mock's schedule date from a request: null when none was given, undefined when it is
+ *  not a real calendar date ("2027-02-30" parses as 2 March, so it must survive the round trip). */
+export function scheduleDate(raw: unknown): string | null | undefined {
+  if (raw == null || raw === '') return null;
+  if (typeof raw !== 'string' || !/^2\d{3}-\d{2}-\d{2}$/.test(raw)) return undefined;
+  const day = new Date(raw + 'T00:00:00Z');
+  return !Number.isNaN(day.getTime()) && day.toISOString().slice(0, 10) === raw ? raw : undefined;
+}
 export function pendingPaper(mock: { papers: Paper[]; runs: Record<string, Pick<RunView, 'state'>> }) {
   return mock.papers.find((paper) => {
     const state = mock.runs[paper.id]?.state;

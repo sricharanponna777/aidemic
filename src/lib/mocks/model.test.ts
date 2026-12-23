@@ -14,6 +14,7 @@ import {
   timeAllowed,
   outOfOrder,
   sittable,
+  scheduleDate,
   AQA_ENGLISH_LANGUAGE_PAPERS,
   type RunView,
 } from './model';
@@ -254,5 +255,21 @@ describe('timed attempts', () => {
       '2 hours 15 minutes',
       '2 hours 30 minutes',
     ]);
+  });
+});
+
+describe('schedule date', () => {
+  it('is optional', () => {
+    expect(scheduleDate(undefined)).toBeNull();
+    expect(scheduleDate(null)).toBeNull();
+    expect(scheduleDate('')).toBeNull();
+  });
+  it('keeps a real calendar date', () => {
+    expect(scheduleDate('2027-01-15')).toBe('2027-01-15');
+    expect(scheduleDate('2028-02-29')).toBe('2028-02-29');
+  });
+  it('refuses anything else', () => {
+    for (const raw of ['2027-02-30', '2027-02-29', '2027-13-01', '15/01/2027', '2027-1-5', '0000-01-01', 20270115, {}])
+      expect(scheduleDate(raw)).toBeUndefined();
   });
 });

@@ -13,6 +13,7 @@ import { nextPaperDate, paperNumbers, SESSION_LABELS, type SubjectPaper, type Su
 import { mapStudentSubjectRow, STUDENT_SUBJECT_SELECT, type StudentSubjectRow } from '@/lib/ai/studentSubjects';
 import { buildRevisionPlan, daysUntilExam, type PlannerSubject } from '@/lib/revisionPlanner';
 import { readDueSubtopics } from '@/lib/mastery/read';
+import type { Summary } from '@/lib/mocks/model';
 import { useToast } from '@/components/ToastProvider';
 
 type SubjectRow = StudentSubjectRow & { target_grade: string | null; current_grade: string | null };
@@ -56,6 +57,7 @@ export default function PlannerPage() {
 
   const [subjects, setSubjects] = useState<SubjectInfo[]>([]);
   const [items, setItems] = useState<PlanRow[]>([]);
+  const [mocks, setMocks] = useState<Summary[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isGenerating, setIsGenerating] = useState(false);
 
@@ -64,7 +66,7 @@ export default function PlannerPage() {
     setIsLoading(true);
     const supabase = createClient();
 
-    const [{ data: subjectRows }, { data: paperRows }, { data: attemptRows }, { data: termRows }, dueSubtopics] = await Promise.all([
+    const [{ data: subjectRows }, { data: paperRows }, { data: attemptRows }, { data: termRows }, dueSubtopics, mockRows] = await Promise.all([
       supabase
         .from('student_subjects')
         .select(`id, target_grade, current_grade, ${STUDENT_SUBJECT_SELECT}`)
@@ -84,7 +86,13 @@ export default function PlannerPage() {
       // Already ordered overdue-first then weakest-first, which is the order the
       // planner wants to cycle sessions through.
       readDueSubtopics(supabase, userId),
+      // timed_mocks is service role only, so mocks come through their route. A failure only
+      // leaves them off the countdown.
+      fetch('/api/mocks')
+        .then((r) => (r.ok ? (r.json() as Promise<Summary[]>) : []))
+        .catch(() => []),
     ]);
+    setMocks(Array.isArray(mockRows) ? mockRows : []);
 
     // Weak topics grouped by raw subject key.
     const weakBySubject = new Map<string, Set<string>>();
@@ -189,6 +197,22 @@ export default function PlannerPage() {
         .filter((exam): exam is typeof exam & { days: number; examDate: string } => exam.days !== null && exam.days >= 0)
         .sort((a, b) => a.days - b.days || (a.session === 'afternoon' ? 1 : 0) - (b.session === 'afternoon' ? 1 : 0)),
     [subjects]
+  );
+
+  // Scheduled mocks count down beside the real papers. They only count down: the plan
+  // itself still schedules toward the real exams.
+  const countdowns = useMemo(
+    () =>
+      [
+        ...upcomingExams,
+        ...mocks.flatMap((m) => {
+          const days = daysUntilExam(m.scheduled_for);
+          return m.scheduled_for && days !== null && days >= 0
+            ? [{ key: `mock:${m.id}`, mockId: m.id, label: m.title, examDate: m.scheduled_for, session: null, days }]
+            : [];
+        }),
+      ].sort((a, b) => a.days - b.days),
+    [upcomingExams, mocks]
   );
 
   const handleGenerate = async () => {
@@ -336,28 +360,43 @@ export default function PlannerPage() {
           <Meter fraction={items.length ? doneCount / items.length : 0} className="mt-3" label="Sessions done" />
         </Panel>
       ) : null}
-      {upcomingExams.length > 0 ? (
-        upcomingExams.map((exam) => (
-          <Panel key={exam.key}>
-            <p className="min-w-0 truncate text-sm font-semibold text-content">{exam.label}</p>
-            {exam.predictedGrade || exam.targetGrade ? (
+      {countdowns.map((exam) => (
+        <Panel key={exam.key}>
+          {'mockId' in exam ? (
+            <>
+              <Link
+                href={`/dashboard/mocks?mock=${exam.mockId}`}
+                className="block min-w-0 truncate text-sm font-semibold text-content hover:text-accent"
+              >
+                {exam.label}
+              </Link>
               <div className="mt-1.5 flex flex-wrap gap-1.5">
-                {exam.predictedGrade && <Chip>Predicted {exam.predictedGrade}</Chip>}
-                {exam.targetGrade && <Chip tone="success">Target {exam.targetGrade}</Chip>}
+                <Chip>Mock</Chip>
               </div>
-            ) : null}
-            <p className={`mt-2 font-mono text-2xl font-semibold ${exam.days <= 14 ? 'text-danger' : 'text-content'}`}>
-              {exam.days === 0 ? 'Today' : `${exam.days} ${exam.days === 1 ? 'day' : 'days'}`}
-            </p>
-            <p className="font-mono text-[11px] text-content-subtle">
-              {new Intl.DateTimeFormat('en', { weekday: 'long', day: 'numeric', month: 'long' }).format(
-                new Date(`${exam.examDate}T00:00:00`)
-              )}
-              {exam.session ? ` · ${SESSION_LABELS[exam.session]}` : ''}
-            </p>
-          </Panel>
-        ))
-      ) : (
+            </>
+          ) : (
+            <>
+              <p className="min-w-0 truncate text-sm font-semibold text-content">{exam.label}</p>
+              {exam.predictedGrade || exam.targetGrade ? (
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  {exam.predictedGrade && <Chip>Predicted {exam.predictedGrade}</Chip>}
+                  {exam.targetGrade && <Chip tone="success">Target {exam.targetGrade}</Chip>}
+                </div>
+              ) : null}
+            </>
+          )}
+          <p className={`mt-2 font-mono text-2xl font-semibold ${exam.days <= 14 ? 'text-danger' : 'text-content'}`}>
+            {exam.days === 0 ? 'Today' : `${exam.days} ${exam.days === 1 ? 'day' : 'days'}`}
+          </p>
+          <p className="font-mono text-[11px] text-content-subtle">
+            {new Intl.DateTimeFormat('en', { weekday: 'long', day: 'numeric', month: 'long' }).format(
+              new Date(`${exam.examDate}T00:00:00`)
+            )}
+            {exam.session ? ` · ${SESSION_LABELS[exam.session]}` : ''}
+          </p>
+        </Panel>
+      ))}
+      {upcomingExams.length === 0 && (
         <Panel>
           <p className="text-sm font-semibold text-content">No exam dates yet</p>
           <p className="mt-1 text-[13px] text-content-subtle">

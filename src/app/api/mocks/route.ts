@@ -1,7 +1,7 @@
 import { createClient } from '@/lib/supabase-server';
 import { readExamBody } from '@/lib/ai/readExamBody';
 import { createAdminClient } from '@/lib/supabase-admin';
-import { outOfOrder, parsePapers, pendingPaper, sittable, uuid } from '@/lib/mocks/model';
+import { outOfOrder, parsePapers, pendingPaper, scheduleDate, sittable, uuid } from '@/lib/mocks/model';
 import {
   courseTopics,
   loadMock,
@@ -55,7 +55,7 @@ async function handle(request: Request) {
       }
       const result = await admin
         .from('timed_mocks')
-        .select('id,title,student_subject_id,version,in_progress,kind')
+        .select('id,title,student_subject_id,version,in_progress,kind,scheduled_for')
         .eq('user_id', user.id)
         .order('updated_at', { ascending: false });
       if (result.error) throw result.error;
@@ -65,6 +65,10 @@ async function handle(request: Request) {
     if (!body) throw new MockError('Invalid request.');
     const receivedAt = Date.now();
     const { action, id, version, paperId, runId } = body;
+    // Either way of creating a mock may carry the day the school sits it.
+    const scheduled_for = scheduleDate(body.scheduled_for);
+    if ((action === 'save' || action === 'create-full') && scheduled_for === undefined)
+      throw new MockError('Choose a real date for the mock, or leave it blank.');
     // A mock is fixed once it is created: it can be sat, but never edited or deleted.
     if (action === 'save') {
       if (id) throw new MockError('A mock cannot be changed once it is created.', 409);
@@ -79,7 +83,7 @@ async function handle(request: Request) {
         throw new MockError('Choose the topics for every paper before saving the mock.');
       const result = await admin
         .from('timed_mocks')
-        .insert({ user_id: user.id, student_subject_id: body.student_subject_id, title, papers })
+        .insert({ user_id: user.id, student_subject_id: body.student_subject_id, title, papers, scheduled_for })
         .select('id')
         .single();
       if (result.error) throw result.error;
@@ -96,7 +100,14 @@ async function handle(request: Request) {
       if (!papers) throw new MockError('Choose your options for every paper.');
       const result = await admin
         .from('timed_mocks')
-        .insert({ user_id: user.id, student_subject_id: body.student_subject_id, title, papers, kind: 'full' })
+        .insert({
+          user_id: user.id,
+          student_subject_id: body.student_subject_id,
+          title,
+          papers,
+          kind: 'full',
+          scheduled_for,
+        })
         .select('id')
         .single();
       if (result.error) throw result.error;
