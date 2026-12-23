@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { dropCrossPartRepeats, evenParts, isNearRepeat, partInstruction, partSize } from './parts';
+import { dropCrossPartRepeats, evenParts, isNearRepeat, partInstruction, partSize, shareTopics } from './parts';
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -67,6 +67,26 @@ describe('dropCrossPartRepeats', () => {
       ['State the word equation for photosynthesis.', repeat],
       ['Describe how to measure the rate of photosynthesis in pondweed.'],
     ]);
+  });
+});
+
+describe('shareTopics', () => {
+  const pool = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'];
+
+  it('gives each question its own topic, so requests written at once never share one', () => {
+    expect(shareTopics(pool, [4, 3, 3], true)).toEqual([['A', 'B', 'C', 'D'], ['E', 'F', 'G'], ['H', 'I', 'J']]);
+    // A request takes only as many as it writes; the rest of the pool is left unused.
+    expect(shareTopics(pool, [3], true)).toEqual([['A', 'B', 'C']]);
+  });
+
+  it('goes round the pool again only once every topic has a question', () => {
+    expect(shareTopics(['A', 'B', 'C'], [4, 3], true)).toEqual([['A', 'B', 'C', 'A'], ['B', 'C', 'A']]);
+  });
+
+  it('splits the pool into a share each when topics may be skipped', () => {
+    expect(shareTopics(pool, [4, 4], false)).toEqual([['A', 'B', 'C', 'D', 'E'], ['F', 'G', 'H', 'I', 'J']]);
+    // Too few topics to share out: each request chooses from all of them.
+    expect(shareTopics(['A'], [4, 4], false)).toEqual([['A'], ['A']]);
   });
 });
 

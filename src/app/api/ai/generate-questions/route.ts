@@ -6,7 +6,7 @@ import { getOrSetCache } from '@/lib/redis';
 import { OPENAI_DEFAULT_BASE_URL, buildAIHeaders, getAIConfig, getMissingHostedKeyError } from '@/lib/ai/config';
 import { checkAiRateLimit } from '@/lib/ai/rateLimit';
 import { createStageTimer, type StageTimer } from '@/lib/ai/timing';
-import { dropCrossPartRepeats, evenParts, partInstruction, partSize } from '@/lib/ai/parts';
+import { dropCrossPartRepeats, evenParts, partInstruction, partSize, shareTopics } from '@/lib/ai/parts';
 import {
   extractFromResponsesBody,
   extractJsonWithCoercer,
@@ -56,6 +56,8 @@ export interface GenerateQuestionsPayload {
   allowPlot?: boolean;
   allowDiagram?: boolean;
   useOnlineResources?: boolean;
+  /** With no topic: the course's topics, shuffled, for the set to mix (one per question). */
+  topicPool?: string[];
 }
 
 export type ExamQuestion = {
@@ -347,12 +349,43 @@ const normalizePayload = (raw: GenerateQuestionsPayload, assignedMarks = false) 
     // Same server-side gate posture for interactive diagram-completion questions (sciences only).
     allowDiagram: requestedAllowDiagram && isDiagramCompletionTopic(subject, topic, subtopic, learningObjective),
     useOnlineResources: raw.useOnlineResources !== false,
+    // Used in the order given: the caller shuffles it, so a repeat request mixes differently.
+    topicPool:
+      !topic && Array.isArray(raw.topicPool)
+        ? dedupe(raw.topicPool.filter((name): name is string => typeof name === 'string').map((name) => txt(name, 200))).slice(0, 80)
+        : [],
     part: null as QuestionSetPart | null,
     /** A mock batch's total marks, set from the server's plan; 0 for a free-form set. */
     plannedMarks: 0,
     /** A section of a real English paper, whose own format (and texts) the mock supplies. */
     ownFormat: false,
   };
+};
+
+/**
+ * The topics of each of several requests written for one set, `sizes` questions each: for a
+ * set that mixes its topicPool, each request's own (shareTopics); otherwise none.
+ */
+const splitTopicPool = (payload: ReturnType<typeof normalizePayload>, sizes: number[]) =>
+  payload.topicPool.length > 0 ? shareTopics(payload.topicPool, sizes, !payload.paper) : sizes.map(() => []);
+
+/** What a request with no topic is told when it mixes the course's topics. */
+const mixedTopicsInstruction = (payload: ReturnType<typeof normalizePayload>) => {
+  const list = (topics: string[]) => topics.map((name, i) => `${i + 1}. ${name}`).join('\n');
+  if (payload.paper) {
+    return (
+      `No specific topic given, so mix topics from across ${payload.paper}. Write each question on a different topic ` +
+      `from this list, taking them in order and skipping any not assessed on ${payload.paper}; go round the list again ` +
+      `only if it runs out:\n${list(payload.topicPool)}`
+    );
+  }
+  const [topics] = shareTopics(payload.topicPool, [payload.questionCount], true);
+  return (
+    `No specific topic given, so the set mixes topics from across the course. Write question N on topic N of this list, ` +
+    `in this order` +
+    (payload.questionCount > payload.topicPool.length ? ', and give a topic listed twice a question on a different part of it each time' : '') +
+    `:\n${list(topics)}`
+  );
 };
 
 /** How many plot (or diagram) questions buildPrompt mandates in a request for `count`. */
@@ -810,7 +843,9 @@ const buildPrompt = (
   const user = [
     payload.topic
       ? `Topic: ${payload.topic}`
-      : `No specific topic given. Generalise across ${payload.paper ? `the topics assessed on ${payload.paper} of the specification` : 'the whole specification'}, choosing a well-rounded, representative spread of topics.`,
+      : payload.topicPool.length > 0
+        ? mixedTopicsInstruction(payload)
+        : `No specific topic given. Generalise across ${payload.paper ? `the topics assessed on ${payload.paper} of the specification` : 'the whole specification'}, choosing a well-rounded, representative spread of topics.`,
     payload.subtopic ? `Subtopic focus: ${payload.subtopic}. Concentrate the questions on this subtopic rather than the whole topic.` : '',
     payload.learningObjective ? `Learning objective: ${payload.learningObjective}` : '',
     payload.learningObjective && isDataAnalysisObjective(payload.learningObjective)
@@ -825,9 +860,14 @@ const buildPrompt = (
     payload.paper ? `${payload.paper}. Only include content that is assessed on this paper of the specification, not content exclusive to another paper.` : '',
     payload.prompt ? `Prompt requirements: ${payload.prompt}` : '',
     figureUrls.length > 0 ? `Figure URLs:\n${figureUrls.map((url, i) => `${i + 1}. ${url}`).join('\n')}` : '',
+    // A part of a mixed set already has topics of its own, so it is not told to take a slice.
     payload.part
-      ? partInstruction(payload.part, payload.questionCount) +
-        (payload.part.index > 0 ? ' Leave sourceMaterial as an empty string and make every question self-contained.' : '')
+      ? [
+          payload.topicPool.length > 0 ? '' : partInstruction(payload.part, payload.questionCount),
+          payload.part.index > 0 ? 'Leave sourceMaterial as an empty string and make every question self-contained.' : '',
+        ]
+          .filter(Boolean)
+          .join(' ')
       : '',
   ]
     .filter(Boolean)
@@ -1084,9 +1124,11 @@ const aiGenerateSplitting = async (
   } catch (err) {
     if (!splittable || !(err instanceof GenerationTruncatedError) || payload.questionCount < 2) throw err;
     const first = Math.ceil(payload.questionCount / 2);
+    const sizes = [first, payload.questionCount - first];
+    const topics = splitTopicPool(payload, sizes);
     const halves = await Promise.all(
-      [first, payload.questionCount - first].map((questionCount) =>
-        aiGenerateSplitting({ ...payload, questionCount }, figureUrls, difficultyNote)
+      sizes.map((questionCount, index) =>
+        aiGenerateSplitting({ ...payload, questionCount, topicPool: topics[index] }, figureUrls, difficultyNote)
       )
     );
     return mergeAIResults(halves);
@@ -1125,12 +1167,14 @@ const aiGenerateInParts = async (
   if (sizes.length === 1) return aiGenerateSplitting(payload, figureUrls, difficultyNote);
   const plots = payload.allowPlot ? mandatedVisualCount(payload.questionCount) : 0;
   const diagrams = payload.allowDiagram ? mandatedVisualCount(payload.questionCount) : 0;
+  const topics = splitTopicPool(payload, sizes);
   const settled = await Promise.allSettled(
     sizes.map((questionCount, index) =>
       aiGenerateSplitting(
         {
           ...payload,
           questionCount,
+          topicPool: topics[index],
           useOnlineResources: payload.useOnlineResources && index === 0,
           allowPlot: index < plots,
           allowDiagram: index >= sizes.length - diagrams,
@@ -1164,7 +1208,13 @@ const aiBackfillQuestions = async (
   difficultyNote: string = ''
 ) => {
   const config = getAIConfig();
-  const backfillPayload = { ...payload, questionCount: missingCount, useOnlineResources: false };
+  // A mixed set's replacements go on the topics after the ones the set was given.
+  const backfillPayload = {
+    ...payload,
+    questionCount: missingCount,
+    useOnlineResources: false,
+    topicPool: splitTopicPool(payload, [payload.questionCount, missingCount])[1],
+  };
   const { system, user } = buildPrompt(backfillPayload, figureUrls, false, difficultyNote);
   const avoidList = existingQuestions.map((question, index) => ({
     index: index + 1,
@@ -1444,6 +1494,11 @@ export async function generateQuestionSet(
 
   const { problem, curatedTopic } = checkPayload(payload, !!ctx.mockPlan);
   if (problem) return problem;
+  if (payload.topicPool.length > 0) {
+    // Held to the course's own topic list, as a typed topic is (checkPayload).
+    const allowedTopics = getMajorTopicsForQualification(payload);
+    payload.topicPool = payload.topicPool.filter((name) => !getQualificationTopicError(name, allowedTopics));
+  }
   const englishLanguagePaper = getEnglishLanguagePaper(payload);
   if (englishLanguagePaper) {
     payload.questionCount = englishLanguagePaper === 'paper1' ? 8 : 5;
@@ -1458,11 +1513,13 @@ export async function generateQuestionSet(
   }
 
   // AI spec validation -- skipped for English Language (fixed paper formats have their own
-  // logic), for mocks, and for a topic just matched against this qualification's curated
-  // list, which is exactly what the model call would confirm. It is cached only when Upstash
-  // is configured, and otherwise costs a model call on every request that needs it.
+  // logic), for mocks, for a topic just matched against this qualification's curated
+  // list, which is exactly what the model call would confirm, and when there is no topic:
+  // the topic is optional, but asked about "" the model refuses, which it did for every
+  // blank-topic set once its verdicts were read (21 December 2026). It is cached only when
+  // Upstash is configured, and otherwise costs a model call on every request that needs it.
   // The difficulty note is an independent read, so the two run side by side.
-  const needsSpecCheck = !ctx.mockPlan && !englishLanguagePaper && !curatedTopic;
+  const needsSpecCheck = !ctx.mockPlan && !englishLanguagePaper && !curatedTopic && !!payload.topic;
   if (needsSpecCheck) onStage('validating');
   const [specCheck, difficultyNote] = await Promise.all([
     needsSpecCheck

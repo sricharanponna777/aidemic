@@ -228,6 +228,15 @@ type PendingJob = {
   cacheKey: string | null;
 };
 
+const shuffle = <T,>(items: T[]) => {
+  const out = [...items];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+};
+
 function ssRead<T>(key: string, fallback: T): T {
   try {
     const raw = sessionStorage.getItem(key);
@@ -622,6 +631,9 @@ export default function AIQuestionsPage() {
         !isEnglishLanguagePractice &&
         isDiagramCompletionTopic(selectedSubject.subject, form.topic, form.subtopic, form.learningObjective || ''),
       useOnlineResources: true,
+      // With no topic, the set mixes the course's topics, one a question, in this order.
+      // Shuffled here, so the cache below never hands back the last mix.
+      topicPool: isEnglishLanguagePractice || form.topic.trim() ? undefined : shuffle(topicSuggestions),
     };
 
     const pending: PendingJob = {

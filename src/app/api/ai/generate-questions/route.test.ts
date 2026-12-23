@@ -175,6 +175,54 @@ describe('generation in parts', () => {
   });
 });
 
+describe('no topic', () => {
+  const POOLED = /Pool topic \d+/g;
+  const india = { subject: 'physics', examBoard: 'cbse', examType: 'cbse-12', specification: '', topic: '' };
+  const pool = Array.from({ length: 24 }, (_, i) => `Pool topic ${i + 1}`);
+
+  it('generates a set without asking the model whether an empty topic is on the course', async () => {
+    const { bodies } = provider(20);
+    const generate = globalThis.fetch;
+    // What the production model answered on 23 December 2026, to every blank-topic set.
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) =>
+        String(init?.body).includes('genuinely assessable')
+          ? Response.json({ choices: [{ finish_reason: 'stop', message: { content: '{"valid": false, "reason": "No topic provided."}' } }] })
+          : generate(url, init)
+      )
+    );
+    const result = await generateQuestionSet({ ...payload(5), topic: '' }, ctx());
+    expect(isGenerationFailure(result) ? result.error : '').toBe('');
+    expect(bodies).toHaveLength(1);
+  });
+
+  it('writes each question on its own topic from the pool, in the order given', async () => {
+    const { bodies } = provider(20);
+    await generateQuestionSet({ ...payload(6), ...india, topicPool: pool }, ctx());
+    expect(bodies[0].match(POOLED)).toEqual(pool.slice(0, 6));
+  });
+
+  it('gives each part of a long set different topics instead of a slice to choose', async () => {
+    const { requested, bodies } = provider(20);
+    const result = await generateQuestionSet({ ...payload(20), ...india, topicPool: pool }, ctx());
+    expect(isGenerationFailure(result) ? result.error : '').toBe('');
+    expect(requested).toEqual([4, 4, 4, 4, 4]);
+    const topics = bodies.map((body) => body.match(POOLED) ?? []);
+    expect(topics.every((part) => part.length === 4)).toBe(true);
+    expect(new Set(topics.flat()).size).toBe(20);
+    expect(bodies.some((body) => body.includes('only on slice'))).toBe(false);
+  });
+
+  it('keeps only the course’s own topics, as a typed topic is held to them', async () => {
+    const { bodies } = provider(20);
+    await generateQuestionSet({ ...payload(2), topic: '', topicPool: ['Rotational dynamics', 'Cell biology', 'Ecology'] }, ctx());
+    expect(bodies[0]).toContain('1. Cell biology');
+    expect(bodies[0]).toContain('2. Ecology');
+    expect(bodies[0]).not.toContain('Rotational dynamics');
+  });
+});
+
 describe('topic check', () => {
   it('leaves the model room to think before its verdict, and refuses a topic it rejects', async () => {
     vi.stubEnv('AI_BASE_URL', 'https://openrouter.ai/api/v1');

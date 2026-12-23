@@ -50,6 +50,23 @@ export const dropCrossPartRepeats = <T>(parts: T[][], textOf: (item: T) => strin
   });
 };
 
+/**
+ * Each request's topics when a set with no topic mixes a shuffled pool of the course's topics
+ * over requests of `sizes` questions. `oneEach`: one topic per question, in order, going round
+ * the pool again once it runs out. Otherwise (a paper is chosen, so the model must skip topics
+ * not on it) each request gets its own share of the pool to choose from.
+ */
+export const shareTopics = (pool: string[], sizes: number[], oneEach: boolean): string[][] => {
+  if (oneEach) {
+    let at = 0;
+    return sizes.map((size) => Array.from({ length: size }, () => pool[at++ % pool.length]));
+  }
+  return sizes.map((_, i) => {
+    const share = pool.slice(Math.floor((i * pool.length) / sizes.length), Math.floor(((i + 1) * pool.length) / sizes.length));
+    return share.length > 0 ? share : pool;
+  });
+};
+
 /** What a request writing one part is told, so parts written at once do not overlap. */
 export const partInstruction = (part: { index: number; of: number; total: number }, size: number) =>
   `This request is part ${part.index + 1} of ${part.of} of one ${part.total}-question set, written at the same time ` +
