@@ -813,8 +813,8 @@ export default function Dashboard() {
               <div className="flex items-center justify-between gap-3">
                 <p className="font-mono text-[11px] font-medium uppercase tracking-[0.14em] opacity-80">Next step</p>
                 {subjectCount > 0 ? (
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-accent/20 px-3 py-1 text-[13px] font-semibold text-white ring-1 ring-inset ring-accent/40 dark:bg-white/20 dark:ring-white/30">
-                    <GraduationCap className="h-4 w-4" />
+                  <span className="inline-flex items-center gap-2 rounded-full bg-accent/20 px-4 py-1.5 text-[15px] font-semibold text-white ring-1 ring-inset ring-accent/40 dark:bg-white/20 dark:ring-white/30">
+                    <GraduationCap className="h-5 w-5" />
                     {plural(subjectCount, "subject")} added
                   </span>
                 ) : null}
