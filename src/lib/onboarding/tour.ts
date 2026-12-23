@@ -5,7 +5,7 @@ import {
   Camera,
   ClipboardList,
   Compass,
-  Gauge,
+  GitBranch,
   Headphones,
   Layers,
   ListChecks,
@@ -132,7 +132,7 @@ const STUDENT_TOUR: TourSlide[] = [
         href: '/dashboard/daily-review',
       },
       {
-        icon: Gauge,
+        icon: GitBranch,
         title: 'Topic Browser',
         body: 'Rate each part of your specification red, amber or green. Your reds go to the front of the queue.',
         href: '/dashboard/confidence',

@@ -5,7 +5,7 @@ import {
   CalendarDays,
   ClipboardList,
   Compass,
-  Gauge,
+  GitBranch,
   GraduationCap,
   Headphones,
   Layers,
@@ -45,6 +45,7 @@ export const STUDENT_NAV_GROUPS: NavGroup[] = [
     items: [
       { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard, exact: true },
       { href: "/dashboard/subjects", label: "Subjects", icon: GraduationCap },
+      { href: "/dashboard/confidence", label: "Topic Browser", icon: GitBranch },
       { href: "/dashboard/assignments", label: "Assignments", icon: ClipboardList },
       // GAMIFICATION PAUSED: { href: "/dashboard/progress", label: "Progress", icon: Trophy },
     ],
@@ -64,7 +65,6 @@ export const STUDENT_NAV_GROUPS: NavGroup[] = [
     items: [
       { href: "/dashboard/daily-review", label: "Daily Review", icon: ListChecks },
       { href: "/dashboard/study-sessions", label: "Flashcard Revision", icon: Brain },
-      { href: "/dashboard/confidence", label: "Topic Browser", icon: Gauge },
       { href: "/dashboard/planner", label: "Planner", icon: CalendarDays },
     ],
   },

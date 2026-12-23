@@ -9,7 +9,6 @@ describe("study page chain", () => {
       "Flashcards",
       "Daily Review",
       "Flashcard Revision",
-      "Topic Browser",
       "Planner",
       "Smart Practice",
       "Blurting",
