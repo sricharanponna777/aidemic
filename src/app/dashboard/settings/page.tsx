@@ -5,7 +5,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { createClient } from "@/lib/supabase-client";
 import { ThemeMode, hasChosenTheme, useTheme } from "@/hooks/useTheme";
 import { useRouter } from "next/navigation";
-import { BookOpen, Compass, ListChecks, LogOut, Moon, Radar, Settings as SettingsIcon, Target } from "lucide-react";
+import { BookOpen, Compass, ListChecks, LogOut, Moon, Radar, Settings as SettingsIcon, Sun, Target } from "lucide-react";
 import { useEffect, useState } from "react";
 import { buttonStyles } from "@/components/ui/button";
 import { ThemeSwitch } from "@/components/ThemeSwitch";
@@ -362,13 +362,11 @@ export default function Settings() {
         <div className="flex items-center justify-between gap-4 rounded-field border border-subtle bg-surface-sunken p-4">
           <div>
             <p className="flex items-center gap-2 font-semibold text-content">
-              <Moon className="h-4 w-4 text-accent" />
-              Dark mode
+              {theme === "dark" ? <Moon className="h-4 w-4 text-accent" /> : <Sun className="h-4 w-4 text-warning" />}
+              {theme === "dark" ? "Dark mode" : "Light mode"}
             </p>
             <p className="mt-1 text-caption text-content-subtle">
-              {theme === "dark"
-                ? "Lower glare for long, late-night sessions."
-                : "Off: light mode, with higher brightness and crisp contrast."}
+              {theme === "dark" ? "Lower glare for long, late-night sessions." : "Higher brightness with crisp contrast."}
             </p>
           </div>
           <ThemeSwitch theme={theme} onToggle={() => handleThemeChange(theme === "dark" ? "light" : "dark")} />

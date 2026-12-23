@@ -15,6 +15,7 @@ import {
   LogOut,
   Menu,
   Moon,
+  Sun,
   X,
   Zap,
   type LucideIcon,
@@ -264,11 +265,13 @@ function AccountMenu({
             type="button"
             role="menuitemcheckbox"
             aria-checked={theme === "dark"}
+            // Named for what "checked" means; the text shows the mode that is on.
+            aria-label="Dark mode"
             onClick={onToggleTheme}
             className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-sm font-medium text-content-muted hover:bg-surface-sunken hover:text-content"
           >
-            <Moon className="h-3.5 w-3.5" />
-            Dark mode
+            {theme === "dark" ? <Moon className="h-3.5 w-3.5" /> : <Sun className="h-3.5 w-3.5" />}
+            {theme === "dark" ? "Dark mode" : "Light mode"}
             <span className="ml-auto">
               <ThemeSwitchTrack theme={theme} />
             </span>
