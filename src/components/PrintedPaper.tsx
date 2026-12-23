@@ -28,7 +28,7 @@ import { isPdf, pdfToJpegPages } from '@/lib/papers/pdfPages';
 import { MAX_PAPER_PAGES, PAPER_SCANS_BUCKET, paperPath } from '@/lib/papers/constants';
 import { countAnsweredEntries, LOW_CONFIDENCE } from '@/lib/papers/transcript';
 import { timeAllowed } from '@/lib/mocks/model';
-import { findLowEffortAnswers, lowEffortMessage } from '@/lib/lowEffort';
+import { findMissingAnswers, missingAnswerMessage } from '@/lib/lowEffort';
 import type { PaperTranscriptEntry, StudentSafePaper } from '@/types';
 // GAMIFICATION PAUSED: import { announceXp } from '@/lib/gamification/client';
 
@@ -262,12 +262,12 @@ export function PrintedPaper() {
       });
       return;
     }
-    const lowEffort = findLowEffortAnswers(
+    const missing = findMissingAnswers(
       paper.questions,
       paper.questions.map((_, index) => transcript.find((entry) => entry.questionIndex === index)?.text ?? '')
     );
-    if (lowEffort.length > 0) {
-      setStatus({ tone: 'error', text: lowEffortMessage(lowEffort) });
+    if (missing.length > 0) {
+      setStatus({ tone: 'error', text: missingAnswerMessage(missing) });
       return;
     }
     setIsMarking(true);

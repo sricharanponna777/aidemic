@@ -227,6 +227,19 @@ describe('timed attempts', () => {
     transition(blank, two, 'submit', ['A'], blank.deadline + 1);
     expect(blank.state).toBe('unanswered');
   });
+  it('refuses to submit a blank or low-effort answer, and leaves a paper that runs out with one unmarked', () => {
+    const r = run();
+    r.questions = [r.questions[0], { ...r.questions[0], questionType: 'open', question: 'Explain why.' }];
+    r.answers = ['', ''];
+    transition(r, two, 'start', null, 0);
+    expect(() => transition(r, two, 'submit', ['B', ''], 10000)).toThrow(/Question 2 needs a real answer/);
+    expect(() => transition(r, two, 'submit', ['', 'Because of the river'], 10000)).toThrow(/Question 1 needs/);
+    expect(() => transition(r, two, 'submit', ['B', 'idk'], 10000)).toThrow(/Question 2 needs/);
+    expect(r.state).toBe('live');
+    transition(r, two, 'answers', ['B', 'idk'], 20000);
+    transition(r, two, 'submit', ['B', 'Because of the river'], r.deadline + 1);
+    expect(r).toMatchObject({ state: 'unanswered', answers: ['B', 'idk'] });
+  });
   it('shows a printed paper without its answer key', () => {
     const m = mock({ ...run(), state: 'printed', printedPaperId: 'sheet' });
     // A printed paper's questions are on the sheet already; its key is not.

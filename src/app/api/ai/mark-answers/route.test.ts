@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { findSkippedQuestions, indexMarkedAnswers, markingGroups, mergeGroupReports, mergeMarkingReports, normalizePayload } from './route';
+import { findMissingAnswers } from '@/lib/lowEffort';
 
 // The route imports server-only modules at load time; none of them are touched
 // by the pure helper under test.
@@ -134,11 +135,12 @@ describe('normalizePayload', () => {
   const open = { questionType: 'open', question: 'Explain osmosis.', marks: 2, markScheme: ['Water moves'] };
   const mcq = { questionType: 'mcq', question: 'Pick one.', marks: 1, options: ['Yes', 'No'], correctOption: 'A' };
 
-  it('marks a low-effort answer as the blank it is, and leaves real answers alone', () => {
+  it('keeps every answer as sent, so a blank or low-effort one is refused rather than marked', () => {
     const payload = normalizePayload({
-      questions: [open, open, mcq, open],
-      answers: ['<p>idk</p>', 'Water moves across a membrane', 'A', 'asdfghjkl'],
+      questions: [open, open, mcq, open, open],
+      answers: ['<p>idk</p>', 'Water moves across a membrane', 'A', 'asdfghjkl', '<p></p>'],
     } as Parameters<typeof normalizePayload>[0]);
-    expect(payload.answers).toEqual(['', 'Water moves across a membrane', 'A', '']);
+    expect(payload.answers).toEqual(['idk', 'Water moves across a membrane', 'A', 'asdfghjkl', '']);
+    expect(findMissingAnswers(payload.questions, payload.answers)).toEqual([0, 3, 4]);
   });
 });

@@ -31,7 +31,7 @@ import { normalizePlotSpec } from '@/lib/ai/plotSpec';
 import { normalizeDiagramTemplateSelection, resolveDiagramSpec } from '@/lib/ai/diagramTemplate';
 import { safe, sanitizeFigureUrl, txt } from '@/lib/ai/text';
 import { answerToText } from '@/lib/richText';
-import { findLowEffortAnswers } from '@/lib/lowEffort';
+import { findMissingAnswers, missingAnswerMessage } from '@/lib/lowEffort';
 import {
   normalizeBoard,
   normalizeExamType,
@@ -343,11 +343,7 @@ export const normalizePayload = (raw: MarkAnswersPayload) => {
   const questions = pairs.map((pair) => pair.question);
   // Typed answers arrive as editor HTML; the marker reads markdown + LaTeX, and safe() would
   // strip the maths nodes outright.
-  const typed = pairs.map((pair) => txt(safe(answerToText(String(pair.answer || ''))), MAX_ANSWER_CHARS));
-  // "idk" or keyboard mash is no attempt. Every page refuses to submit one, but a timed
-  // mock's auto-submit cannot be refused, so any that arrive are marked as the blank they are.
-  const lowEffort = new Set(findLowEffortAnswers(questions, typed));
-  const answers = typed.map((answer, index) => (lowEffort.has(index) ? '' : answer));
+  const answers = pairs.map((pair) => txt(safe(answerToText(String(pair.answer || ''))), MAX_ANSWER_CHARS));
 
   return {
     topic: txt(raw.topic || '', 200),
@@ -922,6 +918,12 @@ export async function POST(request: Request) {
         questions: run.questions, answers: run.answers,
       });
       if (payload.questions.length !== run.questions.length) throw new MockError('Invalid mock questions.', 422);
+      // Sealed before every answer had to be real: left unmarked, as a sitting sealed today would be.
+      if (findMissingAnswers(payload.questions, payload.answers).length > 0) {
+        run.state = 'unanswered';
+        await updateMock(adminClient, authData.user.id, mock);
+        return NextResponse.json({ success: true });
+      }
     } else if (paperId) {
       // Paper mode: the same shape of trust as assignment mode. Questions and
       // curriculum details come from the stored paper, never from the client --
@@ -1066,12 +1068,12 @@ export async function POST(request: Request) {
     if (payload.questions.length === 0) {
       return NextResponse.json({ error: 'No valid questions were submitted for marking.' }, { status: 400 });
     }
-    // Self-practice counterpart of the paper-mode refusal above: an all-blank
-    // attempt would be saved as a real 0-of-N sitting. The page disables its
-    // button on the same condition; this is the backstop. Assignments are left
-    // alone -- a teacher may need to see that a student handed in nothing.
-    if (!paperId && !assignmentId && !payload.answers.some((answer) => answer.trim())) {
-      return NextResponse.json({ error: 'Write at least one answer before marking the attempt.' }, { status: 400 });
+    // Nothing is marked while any question is blank or has an answer that is no attempt
+    // ("idk", keyboard mash), in every mode. Every page refuses to submit one; this is
+    // the backstop, and it runs before the rate limit so a refusal costs nothing.
+    const missing = findMissingAnswers(payload.questions, payload.answers);
+    if (missing.length > 0) {
+      return NextResponse.json({ error: missingAnswerMessage(missing) }, { status: 400 });
     }
 
     const { allowed } = await timer.step('rateLimitMs', () => checkAiRateLimit(supabase, 'markAnswers'));

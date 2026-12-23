@@ -48,7 +48,7 @@ import { getCreationOptionChoices, getCreationOptionLabel, getPaperOptions, isSu
 import { getTopicRelevanceError } from '@/lib/ai/topicRelevance';
 import { gradeBadgeTone } from '@/lib/gradeTone';
 import { isDiagramCompletionTopic } from '@/lib/ai/text';
-import { findLowEffortAnswers, lowEffortMessage } from '@/lib/lowEffort';
+import { findMissingAnswers, missingAnswerMessage } from '@/lib/lowEffort';
 import type { DiagramSpec, DiagramTemplateSelection, PaperSummary, PlotSpec } from '@/types';
 // GAMIFICATION PAUSED: import { announceXp } from '@/lib/gamification/client';
 
@@ -179,6 +179,10 @@ const SS_SESSION_META = 'exam-session-meta';
 const SS_MOCK_MODE = 'exam-mock-mode';
 const SS_MOCK_DURATION = 'exam-mock-duration';
 const SS_MOCK_DEADLINE = 'exam-mock-deadline';
+/** The clock ran out with a question unanswered, so the mock can never be marked. */
+const SS_MOCK_TIMED_OUT = 'exam-mock-timed-out';
+const TIMED_OUT_MESSAGE =
+  "Time's up, and not every question had a real answer, so this mock was not marked. Retry it with a fresh clock, or start a new set.";
 /**
  * The in-flight generation job, so a student who navigates away mid-run picks
  * it back up instead of losing it. Everything the finished result needs to be
@@ -349,6 +353,7 @@ export default function AIQuestionsPage() {
   const [mockDeadline, setMockDeadline] = useState<number | null>(() => ssRead<number | null>(SS_MOCK_DEADLINE, null));
   const [timeRemainingSeconds, setTimeRemainingSeconds] = useState<number | null>(null);
   const hasAutoSubmittedRef = useRef(false);
+  const [timedOut, setTimedOut] = useState<boolean>(() => ssRead<boolean>(SS_MOCK_TIMED_OUT, false));
 
   useEffect(() => {
     const deepLink = readDeepLinkParams();
@@ -417,6 +422,7 @@ export default function AIQuestionsPage() {
   useEffect(() => { ssWrite(SS_MOCK_MODE, isMockExam); }, [isMockExam]);
   useEffect(() => { ssWrite(SS_MOCK_DURATION, mockDurationMinutes); }, [mockDurationMinutes]);
   useEffect(() => { ssWrite(SS_MOCK_DEADLINE, mockDeadline); }, [mockDeadline]);
+  useEffect(() => { ssWrite(SS_MOCK_TIMED_OUT, timedOut); }, [timedOut]);
 
   const effectiveSubjectId = selectedSubjectId || userSubjects[0]?.id || '';
   const selectedSubject = userSubjects.find((subject) => subject.id === effectiveSubjectId) ?? null;
@@ -504,6 +510,7 @@ export default function AIQuestionsPage() {
     setQuestions(cleanQuestions);
     setAnswers(Array.from({ length: cleanQuestions.length }, () => ''));
     hasAutoSubmittedRef.current = false;
+    setTimedOut(false);
     setMockDeadline(pending.isMockExam ? Date.now() + pending.mockDurationMinutes * 60000 : null);
     setStatus({
       tone: warnings.length > 0 ? 'warning' : 'success',
@@ -739,14 +746,16 @@ export default function AIQuestionsPage() {
 
   const markOnce = async (auto: boolean) => {
     if (!inPractice) return;
-    if (answeredCount === 0) {
-      setStatus({ tone: 'error', text: 'Write at least one answer before marking the attempt.' });
+    if (timedOut) {
+      setStatus({ tone: 'error', text: TIMED_OUT_MESSAGE });
       return;
     }
-    // The deadline's auto-submit goes through regardless; the server marks these as blank.
-    const lowEffort = findLowEffortAnswers(questions, answers);
-    if (lowEffort.length > 0 && !auto) {
-      setStatus({ tone: 'error', text: lowEffortMessage(lowEffort) });
+    // Nothing is marked while a question is blank or low-effort. A click is refused, naming
+    // them; the clock running out cannot be, so the mock is left unmarked for good.
+    const missing = findMissingAnswers(questions, answers);
+    if (missing.length > 0) {
+      if (auto) setTimedOut(true);
+      setStatus({ tone: 'error', text: auto ? TIMED_OUT_MESSAGE : missingAnswerMessage(missing) });
       return;
     }
 
@@ -842,12 +851,13 @@ export default function AIQuestionsPage() {
     setAnswers(Array.from({ length: questions.length }, () => ''));
     setReport(null);
     hasAutoSubmittedRef.current = false;
+    setTimedOut(false);
     setMockDeadline(isMockExam ? Date.now() + mockDurationMinutes * 60000 : null);
     setStatus({ tone: 'info', text: isMockExam ? 'Mock exam restarted with a fresh clock.' : 'Attempt reset with the same questions.' });
   };
 
   const resetToGenerator = () => {
-    if (inPractice && isMockExam && !report) {
+    if (inPractice && isMockExam && !report && !timedOut) {
       const confirmAbandon = window.confirm('End this timed mock exam without submitting? Your progress will be lost.');
       if (!confirmAbandon) return;
     }
@@ -860,6 +870,7 @@ export default function AIQuestionsPage() {
     setIsMockExam(false);
     setMockDeadline(null);
     hasAutoSubmittedRef.current = false;
+    setTimedOut(false);
     try {
       sessionStorage.removeItem(SS_QUESTIONS);
       sessionStorage.removeItem(SS_ANSWERS);
@@ -871,6 +882,7 @@ export default function AIQuestionsPage() {
       sessionStorage.removeItem(SS_MOCK_MODE);
       sessionStorage.removeItem(SS_MOCK_DURATION);
       sessionStorage.removeItem(SS_MOCK_DEADLINE);
+      sessionStorage.removeItem(SS_MOCK_TIMED_OUT);
       sessionStorage.removeItem(SS_JOB);
     } catch {}
   };
@@ -1525,10 +1537,16 @@ export default function AIQuestionsPage() {
               <p className="font-mono text-xs text-content-subtle max-sm:hidden">
                 {answeredCount} of {questions.length} answered
               </p>
-              <button type="button" onClick={() => void handleMarkAnswers()} disabled={isMarking || answeredCount === 0} className={buttonStyles({ variant: 'primary' })}>
-                <ClipboardCheck className="h-4 w-4" />
-                {isMarking ? 'Marking...' : 'Mark full attempt'}
-              </button>
+              {timedOut ? (
+                <button type="button" onClick={retrySameQuestions} className={buttonStyles({ variant: 'primary' })}>
+                  Retry with a fresh clock
+                </button>
+              ) : (
+                <button type="button" onClick={() => void handleMarkAnswers()} disabled={isMarking || answeredCount === 0} className={buttonStyles({ variant: 'primary' })}>
+                  <ClipboardCheck className="h-4 w-4" />
+                  {isMarking ? 'Marking...' : 'Mark full attempt'}
+                </button>
+              )}
             </div>
           </div>
         </>

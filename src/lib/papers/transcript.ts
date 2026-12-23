@@ -17,9 +17,9 @@ const MAX_ANSWER_CHARS = 12000;
  * the same transcript is re-coerced after the student edits it in the browser,
  * where the entries are plain untrusted input.
  *
- * Anything missing becomes an empty string, which marks as zero: the honest
- * outcome for a question the student left blank, and a visible one in the
- * review UI for a page that failed to transcribe.
+ * Anything missing becomes an empty string, which the student must fill in
+ * before the paper is marked: a visible gap in the review UI, whether the
+ * question was left blank or its page failed to transcribe.
  */
 export function coerceTranscript(raw: unknown, questionCount?: number): PaperTranscriptEntry[] {
   const byIndex = new Map<number, PaperTranscriptEntry>();

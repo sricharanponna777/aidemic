@@ -27,8 +27,9 @@ const PREFIX = 'aidemic-ai-cache:';
  * go first when storage fills, and on sign-out.
  * 2: the December 2026 marking fixes (each answer marked against its own question).
  * 3: low-effort answers ("idk", keyboard mash) marked as blank.
+ * 4: nothing marked while any answer is blank or low-effort.
  */
-const CACHE_VERSION = 3;
+const CACHE_VERSION = 4;
 
 type Entry = { savedAt: number; value: unknown };
 

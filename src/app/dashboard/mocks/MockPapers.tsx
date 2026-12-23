@@ -71,7 +71,7 @@ export function MockPapers({
                 </Link>
               ) : run ? (
                 <Button variant="secondary" disabled={busy} onClick={() => review(paper.id)}>
-                  {run.report ? 'Review results' : 'Review unanswered paper'}
+                  {run.report ? 'Review results' : 'Not marked: see why'}
                 </Button>
               ) : paper.selected.length > 0 ? (
                 <Button disabled={busy} onClick={() => perform('generate', paper.id)}>

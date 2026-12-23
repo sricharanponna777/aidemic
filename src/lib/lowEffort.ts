@@ -1,10 +1,10 @@
 import { answerToText } from '@/lib/richText';
 
 /**
- * Answers that are not an attempt at the question: "idk", "no idea lol", "???",
- * keyboard mash. Submitting one is refused on every answering page, and
- * mark-answers blanks any that still arrive (a timed mock's auto-submit cannot be
- * refused), so they score 0 like an empty box and never reach the marker.
+ * Answers that are not an attempt at the question: a blank, "idk", "no idea lol",
+ * "???", keyboard mash. Nothing is marked while any question has one: every
+ * answering page refuses to submit, mark-answers refuses to mark, and a timed
+ * paper whose clock runs out with one is left unmarked.
  *
  * Deliberately conservative: refusing a real answer is worse than letting junk
  * through. The mash rules only read words typed all in lowercase with no digit in
@@ -13,7 +13,7 @@ import { answerToText } from '@/lib/richText';
  * "not sure, but it's osmosis" is a real attempt.
  */
 
-/** Marked by code against a key, so a letter or a plotted point is never junk. */
+/** Marked by code against a key, so a letter or a plotted point is never junk, only blank. */
 const CODE_MARKED = new Set(['mcq', 'plot', 'diagram']);
 
 const NON_ANSWERS = new Set([
@@ -75,21 +75,37 @@ export function isLowEffortAnswer(answer: string): boolean {
   );
 }
 
-/** Indices of the answers to model-marked questions that are not a real attempt. */
-export function findLowEffortAnswers(questions: { questionType?: string }[], answers: string[]): number[] {
-  return questions.flatMap((question, index) =>
-    !CODE_MARKED.has(question.questionType ?? '') && isLowEffortAnswer(answers[index] ?? '') ? [index] : []
-  );
+/** A graph or diagram that was never drawn on, or was cleared: every list in it is empty. */
+function isBlankWidget(answer: string): boolean {
+  if (!answer.trim()) return true;
+  try {
+    const value: unknown = JSON.parse(answer);
+    const lists = value && typeof value === 'object' ? Object.values(value).filter(Array.isArray) : [];
+    return lists.length > 0 && lists.every((list) => list.length === 0);
+  } catch {
+    return false;
+  }
+}
+
+/** Indices of the questions with no real answer: blank, of any type, or low-effort writing. */
+export function findMissingAnswers(questions: { questionType?: string }[], answers: string[]): number[] {
+  return questions.flatMap((question, index) => {
+    const answer = answers[index] ?? '';
+    const missing = CODE_MARKED.has(question.questionType ?? '')
+      ? isBlankWidget(answer)
+      : !answerToText(answer).trim() || isLowEffortAnswer(answer);
+    return missing ? [index] : [];
+  });
 }
 
 /** What a student is told when submitting is refused. */
-export function lowEffortMessage(indices: number[]): string {
+export function missingAnswerMessage(indices: number[]): string {
   const numbers = indices.map((index) => index + 1);
   const list =
     numbers.length === 1
       ? String(numbers[0])
       : `${numbers.slice(0, -1).join(', ')} and ${numbers[numbers.length - 1]}`;
   return numbers.length === 1
-    ? `Question ${list} doesn't look like a real answer. Write an answer, or clear it to leave it blank.`
-    : `Questions ${list} don't look like real answers. Write an answer, or clear them to leave them blank.`;
+    ? `Question ${list} needs a real answer before this can be marked.`
+    : `Questions ${list} need real answers before this can be marked.`;
 }

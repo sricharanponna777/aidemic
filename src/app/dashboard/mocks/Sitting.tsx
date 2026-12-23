@@ -6,7 +6,7 @@ import { PageHeader } from '@/components/ui/feedback';
 import { MathAnswerEditor } from '@/components/MathAnswerEditor';
 import { MarkdownContent } from '@/components/MarkdownContent';
 import { answerToText } from '@/lib/richText';
-import { findLowEffortAnswers, lowEffortMessage } from '@/lib/lowEffort';
+import { findMissingAnswers, missingAnswerMessage } from '@/lib/lowEffort';
 import type { Mock, Paper } from '@/lib/mocks/model';
 import { message, readMock, request, send } from './client';
 
@@ -199,26 +199,20 @@ export function Sitting({
                 ))}
               </div>
               <p className="text-sm text-content-muted">
-                The clock keeps running if you leave. Saved answers submit when time runs out.
+                The clock keeps running if you leave. When time runs out, the paper is marked only if every question
+                has a real answer.
               </p>
               <Button
                 className="w-full"
                 disabled={!count}
                 onClick={() => {
-                  const lowEffort = findLowEffortAnswers(run.questions, edits.current);
-                  if (lowEffort.length > 0) {
-                    setError(lowEffortMessage(lowEffort));
-                    setIndex(lowEffort[0]);
+                  const missing = findMissingAnswers(run.questions, edits.current);
+                  if (missing.length > 0) {
+                    setError(missingAnswerMessage(missing));
+                    setIndex(missing[0]);
                     return;
                   }
-                  if (
-                    window.confirm(
-                      'Submit now? ' +
-                        (answers.length - count) +
-                        ' unanswered. You cannot edit answers after submission.'
-                    )
-                  )
-                    void submit();
+                  if (window.confirm('Submit now? You cannot edit answers after submission.')) void submit();
                 }}
               >
                 Submit mock
@@ -295,7 +289,7 @@ export function Results({ mock, paper, back }: { mock: Mock; paper: Paper; back:
               ' marks · ' +
               Math.round(report.percentage) +
               '%'
-            : 'No answers submitted'
+            : 'Not marked'
         }
         eyebrow={mock.title + ' / ' + paper.name}
         actions={
@@ -306,7 +300,7 @@ export function Results({ mock, paper, back }: { mock: Mock; paper: Paper; back:
       />
       <div className="space-y-4 p-5">
         {!report ? (
-          <p>Time ran out before any answers were saved. No score was recorded.</p>
+          <p>Time ran out before every question had a real answer, so this paper was not marked and no score was recorded.</p>
         ) : (
           <>
             <MarkdownContent content={report.summary} />

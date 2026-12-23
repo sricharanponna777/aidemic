@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { PaperQuestion } from '@/types';
 import { toStudentSafePaperQuestions, totalPaperMarks } from '@/lib/papers/studentSafePaper';
 import { generatePaperCode } from '@/lib/papers/paperCode';
+import { findMissingAnswers, missingAnswerMessage } from '@/lib/lowEffort';
 import { getSavedSpecEntry, getSavedSpecLabel, getSavedSpecName, type UserSubject } from '@/lib/ai/subjectConfig';
 import {
   getMajorTopicsForSubject,
@@ -240,11 +241,14 @@ export function transition(
       throw new MockError('Invalid answers.');
     run.answers = raw;
     if (action === 'answers') return;
+    const missing = findMissingAnswers(run.questions, run.answers);
+    if (missing.length > 0) throw new MockError(missingAnswerMessage(missing));
   }
   // Late requests can only seal previously saved answers.
   run.seconds = Math.min(
     paper.minutes * 60,
     Math.max(0, Math.round(paper.minutes * 60 - (run.deadline - now) / 1000))
   );
-  run.state = run.answers.some((a) => a.trim()) ? 'locked' : 'unanswered';
+  // Time ran out: a paper is marked only if every question has a real answer.
+  run.state = findMissingAnswers(run.questions, run.answers).length === 0 ? 'locked' : 'unanswered';
 }
