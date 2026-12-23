@@ -57,6 +57,8 @@ export type Paper = {
   real?: number;
   /** A full mock's paper: the topic ids chosen for each option block, keyed by block key. */
   choices?: Record<string, string[]>;
+  /** The day the school sits it (YYYY-MM-DD), counted down on the planner. Set at creation only. */
+  date?: string;
 };
 /** `full`: every real paper of the course, built by the server and fixed once created. */
 export type MockKind = 'custom' | 'full';
@@ -65,8 +67,6 @@ export type Draft = {
   student_subject_id: string;
   papers: Paper[];
   kind?: MockKind;
-  /** The day the school sits it (YYYY-MM-DD), counted down on the planner. Set at creation only. */
-  scheduled_for?: string | null;
 };
 export type Report = {
   totalMarksAwarded: number;
@@ -99,16 +99,40 @@ export type RunView = {
 export type Mock = Draft & { id: string; version: number; runs: Record<string, RunView>; now: number };
 export type Summary = Pick<Mock, 'id' | 'title' | 'version' | 'student_subject_id' | 'kind'> & {
   in_progress: boolean;
-  scheduled_for: string | null;
+  /** The dated papers, in paper order. */
+  schedule: { paper: string; date: string }[];
 };
-/** A mock's schedule date from a request: null when none was given, undefined when it is
- *  not a real calendar date ("2027-02-30" parses as 2 March, so it must survive the round trip). */
+/** A paper's date from a request: null when none was given, undefined when it is not a
+ *  real calendar date ("2027-02-30" parses as 2 March, so it must survive the round trip). */
 export function scheduleDate(raw: unknown): string | null | undefined {
   if (raw == null || raw === '') return null;
   if (typeof raw !== 'string' || !/^2\d{3}-\d{2}-\d{2}$/.test(raw)) return undefined;
   const day = new Date(raw + 'T00:00:00Z');
   return !Number.isNaN(day.getTime()) && day.toISOString().slice(0, 10) === raw ? raw : undefined;
 }
+/**
+ * Why a mock's paper dates cannot be saved, or '' when they can. Papers are sat in order, so
+ * no paper may be dated before an earlier one; two may share a day, and an undated paper is
+ * skipped. `required` (every paper needs a date) and `today` (no past dates) are the setup
+ * screens' rules: the server checks only the order, since only the client knows the round.
+ */
+export function datesProblem(papers: { name: string; date?: string | null }[], required = false, today?: string) {
+  let last: { name: string; date: string } | undefined;
+  for (const [i, p] of papers.entries()) {
+    const name = p.name.trim() || 'Paper ' + (i + 1);
+    if (!p.date) {
+      if (required) return 'Choose a date for ' + name + '.';
+      continue;
+    }
+    if (today && p.date < today) return 'Choose today or a later date for ' + name + '.';
+    if (last && p.date < last.date) return name + ' can’t be before ' + last.name + ': papers are sat in order.';
+    last = { name, date: p.date };
+  }
+  return '';
+}
+/** "Jan 15, 2027" (or, as a range, "Jan 15 – 22, 2027") for a YYYY-MM-DD day read with `calendarDay`. */
+export const dayFormat = new Intl.DateTimeFormat('en', { day: 'numeric', month: 'short', year: 'numeric' });
+export const calendarDay = (iso: string) => new Date(iso + 'T00:00:00');
 export function pendingPaper(mock: { papers: Paper[]; runs: Record<string, Pick<RunView, 'state'>> }) {
   return mock.papers.find((paper) => {
     const state = mock.runs[paper.id]?.state;
@@ -251,8 +275,10 @@ export function parsePapers(raw: unknown, topics: Topic[], course?: UserSubject)
   const ids = new Set<string>();
   const papers: Paper[] = [];
   for (const p of raw) {
+    const date = scheduleDate(p?.date);
     if (
       !p ||
+      date === undefined ||
       !uuid(p.id) ||
       ids.has(p.id) ||
       typeof p.name !== 'string' ||
@@ -273,6 +299,7 @@ export function parsePapers(raw: unknown, topics: Topic[], course?: UserSubject)
       minutes: p.minutes,
       totalMarks: p.totalMarks,
       selected: union([], p.selected),
+      ...(date ? { date } : {}),
     });
   }
   return papers;

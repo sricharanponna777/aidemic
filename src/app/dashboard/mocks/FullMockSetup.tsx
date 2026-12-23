@@ -1,18 +1,21 @@
 import { useState } from 'react';
-import { Clock, Radar } from 'lucide-react';
+import { CalendarDays, Clock, Radar } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { fieldStyles } from '@/components/ui/field';
 import { Chip, MonoLabel, Panel, PanelHeading, Stat, WorkspaceBody } from '@/components/ui/telemetry';
-import { timeAllowed } from '@/lib/mocks/model';
+import { calendarDay, dayFormat, datesProblem, timeAllowed } from '@/lib/mocks/model';
+import { EXAM_SERIES } from '@/lib/mocks/examDates';
 import type { FullChoiceView, FullTemplate } from '@/lib/mocks/full';
 
 /** Option sets the student actually chooses in: the syllabus offers more than are sat. */
 const choosable = (choice: FullChoiceView) => choice.options.length > choice.count;
 
 /**
- * A full mock before it exists: the real papers, fixed, and the one decision the student
- * makes -- which options they studied. The choices lock when the mock is created; the
- * server rebuilds every paper from the table, so nothing here is trusted beyond them.
+ * A full mock before it exists: the real papers, fixed, and what the student decides --
+ * which options they studied. Each paper takes its real exam date (examDates.ts); only once
+ * that series is over does the student choose one, since a final mock dates every paper.
+ * Choices and dates lock when the mock is created; the server rebuilds every paper from the
+ * table and keeps a real date over a sent one, so nothing here is trusted beyond them.
  */
 export function FullMockSetup({
   template,
@@ -23,12 +26,20 @@ export function FullMockSetup({
   template: FullTemplate;
   defaultTitle: string;
   busy: boolean;
-  create: (title: string, choices: Record<string, string[]>) => void;
+  create: (title: string, choices: Record<string, string[]>, dates: string[]) => void;
 }) {
   const [title, setTitle] = useState(defaultTitle);
   const [choices, setChoices] = useState<Record<string, string[]>>({});
+  const [dates, setDates] = useState<string[]>(() => template.papers.map((p) => p.date ?? ''));
+  const official = template.papers.every((p) => p.date);
   const open = template.papers.flatMap((p) => p.blocks.flatMap((b) => b.chooses)).filter(choosable);
-  const done = open.every((c) => (choices[c.key]?.length ?? 0) === c.count);
+  const chosen = open.every((c) => (choices[c.key]?.length ?? 0) === c.count);
+  const today = new Date().toLocaleDateString('en-CA');
+  const dateProblem = datesProblem(
+    template.papers.map((p, i) => ({ name: p.name, date: dates[i] })),
+    true,
+    today
+  );
   const marks = template.papers.reduce((sum, p) => sum + p.marks, 0);
   const minutes = template.papers.reduce((sum, p) => sum + p.minutes, 0);
 
@@ -54,6 +65,7 @@ export function FullMockSetup({
             <p className="flex items-start gap-2">
               Topics, marks and timing follow the exam board&apos;s papers and cannot be changed.
             </p>
+            {official && <p>Each paper is dated with the real exam, from the boards&apos; {EXAM_SERIES} timetable.</p>}
             {open.length > 0 && (
               <p>
                 Choose the options you study. They are fixed once the mock is created. If one of yours is not
@@ -74,7 +86,7 @@ export function FullMockSetup({
             onChange={(e) => setTitle(e.target.value)}
           />
         </label>
-        {template.papers.map((paper) => (
+        {template.papers.map((paper, index) => (
           <section key={paper.real} className="space-y-3 border-t border-subtle pt-4">
             <PanelHeading
               aside={
@@ -90,6 +102,27 @@ export function FullMockSetup({
               {paper.name}
             </PanelHeading>
             {paper.title && <p className="text-sm font-semibold">{paper.title}</p>}
+            {paper.date ? (
+              <p className="flex items-center gap-2 text-sm">
+                <CalendarDays className="size-4 shrink-0 text-content-subtle" aria-hidden="true" />
+                <span>
+                  <span className="font-semibold">{dayFormat.format(calendarDay(paper.date))}</span>
+                  <span className="text-content-muted"> · the real exam&apos;s date</span>
+                </span>
+              </p>
+            ) : (
+              <label className="block sm:max-w-56">
+                <MonoLabel className="mb-1">Date</MonoLabel>
+                <input
+                  type="date"
+                  required
+                  min={today}
+                  value={dates[index]}
+                  onChange={(e) => setDates((prev) => prev.map((d, i) => (i === index ? e.target.value : d)))}
+                  className={fieldStyles()}
+                />
+              </label>
+            )}
             {paper.blocks.map((block, i) => (
               <div key={i} className="space-y-2 rounded-lg border border-subtle p-3">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -145,11 +178,14 @@ export function FullMockSetup({
         ))}
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-subtle pt-4">
           <p className="text-sm text-content-muted">
-            {done
-              ? 'You sit the papers in order. Each one unlocks when the one before it is marked.'
-              : 'Choose an option for every section first.'}
+            {!chosen
+              ? 'Choose an option for every section first.'
+              : dateProblem || 'You sit the papers in order. Each one unlocks when the one before it is marked.'}
           </p>
-          <Button disabled={!done || !title.trim()} onClick={() => create(title.trim(), choices)}>
+          <Button
+            disabled={!chosen || !!dateProblem || !title.trim()}
+            onClick={() => create(title.trim(), choices, dates)}
+          >
             Create full mock
           </Button>
         </div>

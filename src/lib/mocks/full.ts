@@ -1,6 +1,7 @@
-import type { UserSubject } from '@/lib/ai/subjectConfig';
+import { getSavedSpecName, type UserSubject } from '@/lib/ai/subjectConfig';
 import { leaves, linkTopics, MAX_QUESTIONS, spreadMarks, union, type Choice, type Paper, type Topic } from './model';
 import { choicesOf, fullMockStatus, realPaperName } from './realPapers';
+import { officialDates } from './examDates';
 
 /**
  * Full mocks: a course's real papers (realPapers.ts) resolved onto its seeded syllabus.
@@ -28,16 +29,23 @@ export type FullPaperView = {
   minutes: number;
   blocks: FullBlockView[];
   note?: string;
+  /** The real exam's date (examDates.ts), while its series is still to come. */
+  date?: string;
 };
 export type FullTemplate = { papers: FullPaperView[] };
 export type Slot = { id: string; topic: string; focus: string; marks: number };
 
 const key = (name: string) => name.trim().toLowerCase();
 
-/** The course's real papers on its syllabus, or why there is no full mock for it. */
+/**
+ * The course's real papers on its syllabus, or why there is no full mock for it. With the
+ * real exam dates known, each paper carries its date and the papers come in date order,
+ * since a mock's papers are sat in order (OCR GCSE History B sits Paper 2 first).
+ */
 export function resolveFullMock(
   course: UserSubject,
-  topics: Topic[]
+  topics: Topic[],
+  today = new Date().toISOString().slice(0, 10)
 ): { template: FullTemplate } | { reason: string; missing?: string[] } {
   const status = fullMockStatus(course);
   if (!status) return { reason: 'Full mocks are not available for this course.' };
@@ -72,7 +80,11 @@ export function resolveFullMock(
   }));
   if (missing.length)
     return { reason: "This course's syllabus is missing part of its real papers, so a full mock cannot be built.", missing };
-  return { template: { papers } };
+  const dates = officialDates(getSavedSpecName(course), today);
+  if (!dates) return { template: { papers } };
+  // Stable, so papers sat on the same day keep their order.
+  const dated = papers.map((paper, i) => ({ ...paper, date: dates[i] }));
+  return { template: { papers: dated.sort((a, b) => a.date.localeCompare(b.date)) } };
 }
 
 /** A paper's name as the mock shows it: "Paper 1: Non-calculator". */
@@ -112,6 +124,7 @@ export function buildFullPaper(view: FullPaperView, topics: Topic[], raw: unknow
     selected: union([], selected),
     real: view.real,
     choices: chosen,
+    ...(view.date ? { date: view.date } : {}),
   };
 }
 

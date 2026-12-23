@@ -10,19 +10,21 @@ import { fullMockStatus } from '@/lib/mocks/realPapers';
 
 /** A school's mock rounds. The round only names the mock: the final mock is a full mock (the
  *  real papers), and every other round is a custom mock whose topics the student picks next.
- *  `year` counts from the course's first school year. */
-type Round = { id: string; label: string; hint: string; year?: number; full?: boolean };
+ *  A school's rounds have a date for every paper; a custom mock, done as extra practice, may
+ *  not. `year` counts from the course's first school year. */
+type Round = { id: string; label: string; hint: string; year?: number; full?: boolean; dated: boolean };
 const ROUNDS: Round[] = [
-  { id: 'mock-1', label: 'Mock 1', year: 0, hint: 'Partial syllabus' },
-  { id: 'mock-2', label: 'Mock 2', year: 1, hint: 'School-defined syllabus' },
-  { id: 'final', label: 'Final Mock', year: 1, hint: 'Final exam preparation', full: true },
-  { id: 'custom', label: 'Custom Mock', hint: 'Additional examination practice' },
+  { id: 'mock-1', label: 'Mock 1', year: 0, hint: 'Partial syllabus', dated: true },
+  { id: 'mock-2', label: 'Mock 2', year: 1, hint: 'School-defined syllabus', dated: true },
+  { id: 'final', label: 'Final Mock', year: 1, hint: 'Final exam preparation', full: true, dated: true },
+  { id: 'custom', label: 'Custom Mock', hint: 'Additional examination practice', dated: false },
 ];
 
 /** The school year a two-year course starts in. Other courses' rounds carry no year. */
 const FIRST_YEAR: Record<string, number> = { gcse: 10, 'a-level': 12 };
 
-/** The first step of a new mock: which round, which subject, and the day the school sits it. */
+/** The first step of a new mock: which round and which subject. Each paper's date comes next,
+ *  beside the paper. */
 export function NewMock({
   subjects,
   isLoading,
@@ -32,11 +34,10 @@ export function NewMock({
   subjects: UserSubject[];
   isLoading: boolean;
   busy: boolean;
-  next: (subjectId: string, title: string, scheduled: string | null, full: boolean) => void;
+  next: (subjectId: string, title: string, full: boolean, dated: boolean) => void;
 }) {
   const [roundId, setRoundId] = useState(ROUNDS[0].id);
   const [subjectId, setSubjectId] = useState('');
-  const [date, setDate] = useState('');
 
   if (isLoading) return <p className="p-5 text-body text-content-subtle">Loading subjects…</p>;
   if (!subjects.length)
@@ -62,9 +63,7 @@ export function NewMock({
     : 'Not available for this course yet.' + (status ? ' ' + status.reason : '');
   const first = FIRST_YEAR[course.exam_type];
   const title = getSubjectLabel(course.subject) + ' — ' + round.label;
-  const today = new Date().toLocaleDateString('en-CA');
-  const past = !!date && date < today;
-  const blocked = (round.full && noFull) || (past && 'Choose today or a later date.');
+  const blocked = round.full ? noFull : '';
 
   return (
     <fieldset className="min-w-0" disabled={busy}>
@@ -105,8 +104,8 @@ export function NewMock({
             })}
           </div>
         </fieldset>
-        <div className="grid gap-3 border-t border-subtle pt-5 sm:grid-cols-2">
-          <label className="block">
+        <div className="border-t border-subtle pt-5">
+          <label className="block sm:max-w-md">
             <MonoLabel className="mb-1">Subject</MonoLabel>
             <select value={course.id} onChange={(e) => setSubjectId(e.target.value)} className={fieldStyles()}>
               {subjects.map((s) => (
@@ -116,20 +115,6 @@ export function NewMock({
               ))}
             </select>
             <span className="mt-1 block font-mono text-xs text-content-muted">{getSavedSpecLabel(course)}</span>
-          </label>
-          <label className="block">
-            <MonoLabel className="mb-1">Schedule date</MonoLabel>
-            <input
-              type="date"
-              min={today}
-              value={date}
-              aria-invalid={past}
-              onChange={(e) => setDate(e.target.value)}
-              className={fieldStyles()}
-            />
-            <span className="mt-1 block text-xs text-content-subtle">
-              Optional. Your revision planner counts down to it.
-            </span>
           </label>
         </div>
         <div className="rounded-lg border border-subtle bg-surface-sunken p-4">
@@ -141,10 +126,12 @@ export function NewMock({
         <p className={`text-sm ${blocked ? 'text-warning' : 'text-content-muted'}`}>
           {blocked ||
             (round.full
-              ? 'Next: choose the options you study. Topics, marks and timing follow the real papers.'
-              : 'Next: choose the topics, marks and time for each paper.')}
+              ? 'Next: choose the options you study. Topics, marks, timing and dates follow the real exams.'
+              : round.dated
+                ? 'Next: choose the topics, marks, time and date of each paper.'
+                : 'Next: choose the topics, marks and time of each paper, and a date if it has one.')}
         </p>
-        <Button disabled={!!blocked} onClick={() => next(course.id, title, date || null, !!round.full)}>
+        <Button disabled={!!blocked} onClick={() => next(course.id, title, !!round.full, round.dated)}>
           Continue
           <ArrowRight className="size-4" />
         </Button>

@@ -199,18 +199,20 @@ export default function PlannerPage() {
     [subjects]
   );
 
-  // Scheduled mocks count down beside the real papers. They only count down: the plan
-  // itself still schedules toward the real exams.
+  // Each dated mock paper counts down beside the real papers. They only count down: the
+  // plan itself still schedules toward the real exams.
   const countdowns = useMemo(
     () =>
       [
         ...upcomingExams,
-        ...mocks.flatMap((m) => {
-          const days = daysUntilExam(m.scheduled_for);
-          return m.scheduled_for && days !== null && days >= 0
-            ? [{ key: `mock:${m.id}`, mockId: m.id, label: m.title, examDate: m.scheduled_for, session: null, days }]
-            : [];
-        }),
+        ...mocks.flatMap((m) =>
+          m.schedule.flatMap((s, i) => {
+            const days = daysUntilExam(s.date);
+            if (days === null || days < 0) return [];
+            const label = `${m.title} · ${s.paper}`;
+            return [{ key: `mock:${m.id}:${i}`, mockId: m.id, label, examDate: s.date, session: null, days }];
+          })
+        ),
       ].sort((a, b) => a.days - b.days),
     [upcomingExams, mocks]
   );

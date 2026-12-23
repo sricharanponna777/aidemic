@@ -15,6 +15,7 @@ import {
   outOfOrder,
   sittable,
   scheduleDate,
+  datesProblem,
   AQA_ENGLISH_LANGUAGE_PAPERS,
   type RunView,
 } from './model';
@@ -148,8 +149,13 @@ describe('custom syllabuses', () => {
       { selected: ['foreign'] },
       { selected: ['field'] },
       { name: ' ' },
+      { date: '2027-02-30' },
     ])
       expect(parsePapers([{ ...two, ...patch }], topics)).toBeNull();
+  });
+  it('keeps a paper\'s date and leaves an undated paper without one', () => {
+    expect(parsePapers([{ ...two, date: '2027-01-15' }], topics)?.[0].date).toBe('2027-01-15');
+    expect(parsePapers([{ ...two, date: '' }], topics)?.[0]).not.toHaveProperty('date');
   });
   it('creates a mock only from papers that can be generated, since it cannot be edited later', () => {
     expect(sittable(topics, two, course)).toBe(true);
@@ -271,5 +277,27 @@ describe('schedule date', () => {
   it('refuses anything else', () => {
     for (const raw of ['2027-02-30', '2027-02-29', '2027-13-01', '15/01/2027', '2027-1-5', '0000-01-01', 20270115, {}])
       expect(scheduleDate(raw)).toBeUndefined();
+  });
+});
+
+describe('paper dates', () => {
+  const paper = (name: string, date?: string) => ({ name, date });
+  it('lets papers share a day but never go backwards, since they are sat in order', () => {
+    expect(datesProblem([paper('Paper 1', '2027-01-15'), paper('Paper 2', '2027-01-15')])).toBe('');
+    expect(datesProblem([paper('Paper 1', '2027-01-15'), paper('Paper 2', '2027-01-14')])).toBe(
+      'Paper 2 can’t be before Paper 1: papers are sat in order.'
+    );
+    // An undated paper is skipped, not read as a reset.
+    expect(datesProblem([paper('Paper 1', '2027-01-15'), paper('Paper 2'), paper('Paper 3', '2027-01-10')])).toMatch(
+      /^Paper 3 can’t be before Paper 1/
+    );
+  });
+  it('needs every date only when asked, and no past date when given today', () => {
+    expect(datesProblem([paper('Paper 1')])).toBe('');
+    expect(datesProblem([paper('Paper 1')], true)).toBe('Choose a date for Paper 1.');
+    expect(datesProblem([paper('', '2027-01-15')], false, '2027-01-16')).toBe(
+      'Choose today or a later date for Paper 1.'
+    );
+    expect(datesProblem([paper('Paper 1', '2027-01-16')], true, '2027-01-16')).toBe('');
   });
 });

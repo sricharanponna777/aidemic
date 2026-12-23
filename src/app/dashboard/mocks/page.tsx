@@ -22,6 +22,9 @@ import { getPaperCount, getSubjectLabel, getSavedSpecLabel } from '@/lib/ai/subj
 import {
   pendingPaper,
   outOfOrder,
+  calendarDay,
+  datesProblem,
+  dayFormat,
   allocate,
   durations,
   fixedMarkScheme,
@@ -53,13 +56,14 @@ export default function MocksPage() {
     subjectId: string;
     template: FullTemplate;
     title: string;
-    scheduled: string | null;
   } | null>(null);
   const [list, setList] = useState<Summary[] | null>(null);
   const [saved, setSaved] = useState<Mock | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [topics, setTopics] = useState<Topic[]>([]);
   const [active, setActive] = useState('');
+  // Whether every paper of the custom mock being set up needs a date: true for a school's rounds.
+  const [dated, setDated] = useState(false);
   const [busy, setBusy] = useState('Loading mocks…');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -125,7 +129,7 @@ export default function MocksPage() {
     return () => clearTimeout(init);
   }, [loadList, open]);
 
-  async function create(subjectId: string, title: string, scheduled: string | null) {
+  async function create(subjectId: string, title: string, datesRequired: boolean) {
     const course = subjects.find((s) => s.id === subjectId);
     if (!course) return;
     setBusy('Loading syllabus…');
@@ -134,7 +138,8 @@ export default function MocksPage() {
     try {
       const syllabus = await request<Topic[]>('/api/mocks?subject=' + course.id);
       const papers = Array.from({ length: Math.max(1, getPaperCount(course)) }, (_, i) => newPaper(i + 1, course));
-      setDraft({ title, student_subject_id: course.id, papers, scheduled_for: scheduled });
+      setDraft({ title, student_subject_id: course.id, papers });
+      setDated(datesRequired);
       setSaved(null);
       setActive(papers[0].id);
       setTopics(syllabus);
@@ -147,13 +152,13 @@ export default function MocksPage() {
     }
   }
 
-  async function startFull(subjectId: string, title: string, scheduled: string | null) {
+  async function startFull(subjectId: string, title: string) {
     setBusy('Loading the real papers…');
     setError('');
     setNotice('');
     try {
       const template = await request<FullTemplate>('/api/mocks?full=1&subject=' + subjectId);
-      setFullSetup({ subjectId, template, title, scheduled });
+      setFullSetup({ subjectId, template, title });
       setView('full');
       window.history.replaceState(null, '', window.location.pathname);
     } catch (e) {
@@ -163,7 +168,7 @@ export default function MocksPage() {
     }
   }
 
-  async function createFull(title: string, choices: Record<string, string[]>) {
+  async function createFull(title: string, choices: Record<string, string[]>, dates: string[]) {
     if (!fullSetup) return;
     setBusy('Creating your full mock…');
     setError('');
@@ -173,7 +178,7 @@ export default function MocksPage() {
         student_subject_id: fullSetup.subjectId,
         title,
         choices,
-        scheduled_for: fullSetup.scheduled,
+        dates,
       });
       remember(mock);
       setActive(mock.papers[0].id);
@@ -209,7 +214,6 @@ export default function MocksPage() {
           title: draft.title,
           papers: draft.papers,
           student_subject_id: draft.student_subject_id,
-          scheduled_for: draft.scheduled_for ?? null,
         });
         remember(mock);
         // A saved mock cannot be edited, so leave setup now: if generating fails, it is
@@ -395,11 +399,12 @@ export default function MocksPage() {
                     {m.title}
                     <span className="mt-1 flex flex-wrap items-center gap-2 text-xs font-normal text-content-muted">
                       {m.kind === 'full' && <Chip>Full mock</Chip>}
-                      {m.scheduled_for && (
+                      {m.schedule.length > 0 && (
                         <Chip>
                           <CalendarDays className="size-3" />
-                          {new Intl.DateTimeFormat('en', { day: 'numeric', month: 'short', year: 'numeric' }).format(
-                            new Date(`${m.scheduled_for}T00:00:00`)
+                          {dayFormat.formatRange(
+                            calendarDay(m.schedule[0].date),
+                            calendarDay(m.schedule[m.schedule.length - 1].date)
                           )}
                         </Chip>
                       )}
@@ -420,8 +425,8 @@ export default function MocksPage() {
             subjects={subjects}
             isLoading={isLoading}
             busy={!!busy}
-            next={(subjectId, title, scheduled, full) =>
-              full ? startFull(subjectId, title, scheduled) : create(subjectId, title, scheduled)
+            next={(subjectId, title, full, datesRequired) =>
+              full ? startFull(subjectId, title) : create(subjectId, title, datesRequired)
             }
           />
         )}
@@ -450,8 +455,15 @@ export default function MocksPage() {
   const maxMarks = maxTotalMarks(subject);
   const invalidPaper = draft.papers.find((p) => !validMarks(p.totalMarks, subject));
   const unset = draft.papers.some((p) => !sittable(topics, p, subject));
+  const today = new Date().toLocaleDateString('en-CA');
+  const dateProblem = datesProblem(draft.papers, dated, today);
   const valid =
-    draft.title.trim() && draft.papers.every((p) => p.name.trim()) && !invalidPaper && !!topics.length && !unset;
+    draft.title.trim() &&
+    draft.papers.every((p) => p.name.trim()) &&
+    !invalidPaper &&
+    !!topics.length &&
+    !unset &&
+    !dateProblem;
   const canGenerate = valid && !!slots.length;
   const sidebar = (
     <>
@@ -520,6 +532,7 @@ export default function MocksPage() {
               Choose topics for every paper before you save. A mock can’t be changed once it’s saved.
             </p>
           )}
+          {dateProblem && <p className="text-sm text-content-muted">{dateProblem}</p>}
         </div>
       </Panel>
       <PanelHeading icon={BookOpen}>All papers</PanelHeading>
@@ -606,7 +619,7 @@ export default function MocksPage() {
               Add paper
             </Button>
           </div>
-          <div className="grid grid-cols-2 gap-3 text-sm font-medium sm:grid-cols-[minmax(0,1fr)_7rem_7rem]">
+          <div className="grid grid-cols-2 gap-3 text-sm font-medium sm:grid-cols-[minmax(0,1fr)_7rem_7rem_10rem]">
             <label className="col-span-2 sm:col-span-1">
               Paper name
               <input
@@ -644,6 +657,17 @@ export default function MocksPage() {
                 aria-invalid={!validMarks(paper.totalMarks, subject)}
                 className={fieldStyles('mt-1')}
                 onChange={(e) => edit({ totalMarks: Number(e.target.value) })}
+              />
+            </label>
+            <label className="col-span-2 sm:col-span-1">
+              Date{!dated && <span className="font-normal text-content-subtle"> (optional)</span>}
+              <input
+                type="date"
+                required={dated}
+                min={today}
+                value={paper.date ?? ''}
+                className={fieldStyles('mt-1')}
+                onChange={(e) => edit({ date: e.target.value || undefined })}
               />
             </label>
           </div>

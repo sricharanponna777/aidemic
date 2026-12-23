@@ -1,7 +1,8 @@
 import { createClient } from '@/lib/supabase-server';
 import { readExamBody } from '@/lib/ai/readExamBody';
 import { createAdminClient } from '@/lib/supabase-admin';
-import { outOfOrder, parsePapers, pendingPaper, scheduleDate, sittable, uuid } from '@/lib/mocks/model';
+import { datesProblem, outOfOrder, parsePapers, pendingPaper, scheduleDate, sittable, uuid } from '@/lib/mocks/model';
+import type { Paper } from '@/lib/mocks/model';
 import {
   courseTopics,
   loadMock,
@@ -55,20 +56,22 @@ async function handle(request: Request) {
       }
       const result = await admin
         .from('timed_mocks')
-        .select('id,title,student_subject_id,version,in_progress,kind,scheduled_for')
+        .select('id,title,student_subject_id,version,in_progress,kind,papers')
         .eq('user_id', user.id)
         .order('updated_at', { ascending: false });
       if (result.error) throw result.error;
-      return Response.json(result.data);
+      // Only the papers' dates leave: the list has no use for their topics.
+      return Response.json(
+        result.data.map(({ papers, ...mock }) => ({
+          ...mock,
+          schedule: (papers as Paper[]).flatMap((p) => (p.date ? [{ paper: p.name, date: p.date }] : [])),
+        }))
+      );
     }
     const body = await readExamBody(request);
     if (!body) throw new MockError('Invalid request.');
     const receivedAt = Date.now();
     const { action, id, version, paperId, runId } = body;
-    // Either way of creating a mock may carry the day the school sits it.
-    const scheduled_for = scheduleDate(body.scheduled_for);
-    if ((action === 'save' || action === 'create-full') && scheduled_for === undefined)
-      throw new MockError('Choose a real date for the mock, or leave it blank.');
     // A mock is fixed once it is created: it can be sat, but never edited or deleted.
     if (action === 'save') {
       if (id) throw new MockError('A mock cannot be changed once it is created.', 409);
@@ -81,9 +84,11 @@ async function handle(request: Request) {
       // With no way to edit it later, a paper with no syllabus could never be sat.
       if (papers.some((paper) => !sittable(topics, paper, course)))
         throw new MockError('Choose the topics for every paper before saving the mock.');
+      const order = datesProblem(papers);
+      if (order) throw new MockError(order);
       const result = await admin
         .from('timed_mocks')
-        .insert({ user_id: user.id, student_subject_id: body.student_subject_id, title, papers, scheduled_for })
+        .insert({ user_id: user.id, student_subject_id: body.student_subject_id, title, papers })
         .select('id')
         .single();
       if (result.error) throw result.error;
@@ -98,16 +103,19 @@ async function handle(request: Request) {
       const title = typeof body.title === 'string' ? body.title.trim() : '';
       if (!title || title.length > 100) throw new MockError('Give the mock a name of up to 100 characters.');
       if (!papers) throw new MockError('Choose your options for every paper.');
+      // A paper with its real exam date keeps it. Only one without (its series is over)
+      // takes the student's, sent one per paper in the template's order.
+      const dates = body.dates == null ? [] : Array.isArray(body.dates) ? body.dates.map(scheduleDate) : [undefined];
+      if (dates.length > papers.length || dates.includes(undefined))
+        throw new MockError('Choose a real date for each paper.');
+      papers.forEach((paper, i) => {
+        if (!paper.date && dates[i]) paper.date = dates[i];
+      });
+      const order = datesProblem(papers);
+      if (order) throw new MockError(order);
       const result = await admin
         .from('timed_mocks')
-        .insert({
-          user_id: user.id,
-          student_subject_id: body.student_subject_id,
-          title,
-          papers,
-          kind: 'full',
-          scheduled_for,
-        })
+        .insert({ user_id: user.id, student_subject_id: body.student_subject_id, title, papers, kind: 'full' })
         .select('id')
         .single();
       if (result.error) throw result.error;
