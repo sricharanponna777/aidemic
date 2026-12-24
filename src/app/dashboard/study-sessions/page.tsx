@@ -501,9 +501,7 @@ export default function StudySessions() {
       />
 
       <WorkspaceBody aside={reportColumn}>
-        {phase !== 'reviewing' && (
-          <PageLinks page="/dashboard/study-sessions" />
-        )}
+        <PageLinks page="/dashboard/study-sessions" />
         {notice ? (
           <div className="border-b border-subtle p-4">
             <Alert tone={notice.tone === 'error' ? 'danger' : notice.tone}>{notice.text}</Alert>

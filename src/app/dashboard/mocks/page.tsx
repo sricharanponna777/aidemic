@@ -311,6 +311,7 @@ export default function MocksPage() {
             </Button>
           }
         />
+        <PageLinks page="/dashboard/mocks" />
         {feedback}
         <MockPapers
           mock={saved}
@@ -342,6 +343,7 @@ export default function MocksPage() {
             </Button>
           }
         />
+        <PageLinks page="/dashboard/mocks" />
         {feedback}
         <FullMockSetup
           template={fullSetup.template}
@@ -585,6 +587,7 @@ export default function MocksPage() {
           </>
         }
       />
+      <PageLinks page="/dashboard/mocks" />
       {feedback}
       <WorkspaceBody aside={sidebar}>
         <fieldset className="min-w-0 space-y-5 p-5" disabled={!!busy}>

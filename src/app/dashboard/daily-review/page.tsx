@@ -670,9 +670,9 @@ export default function DailyReviewPage() {
       />
 
       <WorkspaceBody aside={reportColumn}>
+        <PageLinks page="/dashboard/daily-review" />
         {phase === 'idle' && (
           <>
-            <PageLinks page="/dashboard/daily-review" />
             <div className="border-b border-subtle p-5">
               <div className="grid gap-3 sm:grid-cols-2">
                 {/* The session is capped, so this is the capped number: it has to

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Clock, ChevronLeft, ChevronRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Chip, Meter, Workspace, WorkspaceBody, PanelHeading, Panel, QuestionNumber } from '@/components/ui/telemetry';
+import { Chip, Meter, Workspace, WorkspaceBody, PanelHeading, Panel, PageLinks, QuestionNumber } from '@/components/ui/telemetry';
 import { PageHeader } from '@/components/ui/feedback';
 import { MathAnswerEditor } from '@/components/MathAnswerEditor';
 import { MarkdownContent } from '@/components/MarkdownContent';
@@ -307,6 +307,7 @@ export function Results({ mock, paper, back }: { mock: Mock; paper: Paper; back:
           </Button>
         }
       />
+      <PageLinks page="/dashboard/mocks" />
       <div className="space-y-4 p-5">
         {!report ? (
           <p>Time ran out before every question had a real answer, so this paper was not marked and no score was recorded.</p>

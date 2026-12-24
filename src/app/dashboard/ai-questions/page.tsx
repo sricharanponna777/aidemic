@@ -1128,7 +1128,7 @@ export default function AIQuestionsPage() {
       />
 
       <WorkspaceBody aside={reportColumn}>
-      {!inPractice && <PageLinks page="/dashboard/ai-questions" />}
+      <PageLinks page="/dashboard/ai-questions" />
       {status && (inPractice || !setupValidationMessage) ? (
         <div className="border-b border-subtle p-4">
           <div role="status" aria-live="polite" className={`rounded-field px-3.5 py-2.5 text-body ${statusStyles[status.tone]}`}>

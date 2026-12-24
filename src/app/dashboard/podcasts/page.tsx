@@ -196,9 +196,9 @@ export default function PodcastsPage() {
       />
 
       <WorkspaceBody aside={reportColumn}>
+        <PageLinks page="/dashboard/podcasts" />
         {!activePodcast ? (
           <form onSubmit={generatePodcast} className="flex flex-1 flex-col">
-            <PageLinks page="/dashboard/podcasts" />
             <div className="flex-1 space-y-5 p-5">
               <SubjectSpecSelector
                 subjects={subjects}
