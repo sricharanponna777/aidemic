@@ -4,6 +4,8 @@ import {
   countDueCards,
   isCardDue,
   selectDueCards,
+  sessionCardCount,
+  splitMinutes,
 } from './flashcardsDue';
 
 const NOW = new Date('2026-10-14T12:00:00.000Z');
@@ -44,8 +46,8 @@ describe('countDueCards / selectDueCards', () => {
   it('caps the session but not the count', () => {
     // BUG-01: sixteen due cards advertised "16 cards due" and then opened a
     // session headed "Item 1 of 15".
-    const cards = Array.from({ length: 16 }, () => card(past));
-    expect(countDueCards(cards, NOW)).toBe(16);
+    const cards = Array.from({ length: 21 }, () => card(past));
+    expect(countDueCards(cards, NOW)).toBe(21);
     expect(selectDueCards(cards, NOW)).toHaveLength(MAX_DAILY_REVIEW_FLASHCARDS);
   });
 
@@ -54,8 +56,27 @@ describe('countDueCards / selectDueCards', () => {
     expect(selectDueCards(cards, NOW)).toHaveLength(2);
   });
 
-  it('honours an explicit limit', () => {
-    const cards = Array.from({ length: 5 }, () => card(past));
-    expect(selectDueCards(cards, NOW, 2)).toHaveLength(2);
+  it('takes a backlog of up to 20 whole, rather than leaving a few behind', () => {
+    expect([0, 15, 16, 20, 21, 40].map(sessionCardCount)).toEqual([0, 15, 16, 20, 15, 15]);
+    const cards = Array.from({ length: 16 }, () => card(past));
+    expect(selectDueCards(cards, NOW)).toHaveLength(16);
+  });
+});
+
+describe('splitMinutes', () => {
+  it('shares minutes by cards and never changes the total', () => {
+    expect(splitMinutes(10, [15])).toEqual([10]);
+    expect(splitMinutes(10, [5, 5, 10])).toEqual([3, 2, 5]);
+    for (const counts of [[1, 1, 1], [7, 3, 5], [13, 1, 1]]) {
+      for (const total of [1, 2, 10, 17]) {
+        const shares = splitMinutes(total, counts);
+        expect(shares.reduce((sum, share) => sum + share, 0)).toBe(total);
+        expect(Math.min(...shares)).toBeGreaterThanOrEqual(0);
+      }
+    }
+  });
+
+  it('returns nothing for a session with no cards', () => {
+    expect(splitMinutes(5, [])).toEqual([]);
   });
 });

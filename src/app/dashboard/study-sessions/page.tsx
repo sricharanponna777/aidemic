@@ -7,6 +7,7 @@ import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { createClient } from '@/lib/supabase-client';
 import { formatInterval, previewNextReview } from '@/lib/spacedRepetition';
 import { useAuth } from '@/hooks/useAuth';
+import { useDueFlashcards } from '@/hooks/useDueFlashcards';
 import { MarkdownContent } from '@/components/MarkdownContent';
 import { buttonStyles } from '@/components/ui/button';
 import { PageHeader } from '@/components/ui/feedback';
@@ -15,6 +16,7 @@ import { Chip, Meter, MonoLabel, Panel, PageLinks, PanelHeading, Stat, StatusBar
 import { REVIEW_GRADES, useReviewShortcuts } from '@/hooks/useReviewShortcuts';
 import { hasCloze, maskAllCloze, revealAllCloze } from '@/lib/cloze';
 import { isCardDue } from '@/lib/flashcardsDue';
+import { createStudySessionLog, type StudySessionLog } from '@/lib/studySessionLog';
 // GAMIFICATION PAUSED: import { announceXp } from '@/lib/gamification/client';
 import { mutate } from 'swr';
 
@@ -68,6 +70,8 @@ const formatSessionDate = (value?: string | null) => {
   }).format(date);
 };
 
+const countCards = (count: number) => `${count} card${count === 1 ? '' : 's'}`;
+
 const formatMinutes = (minutes?: number) => {
   const safeMinutes = Math.max(0, minutes || 0);
   if (safeMinutes < 60) return `${safeMinutes}m`;
@@ -84,10 +88,10 @@ export default function StudySessions() {
   const [cardsToReview, setCardsToReview] = useState<Flashcard[]>([]);
   const [currentCardIndex, setCurrentCardIndex] = useState(0);
   const [showBack, setShowBack] = useState(false);
-  const [sessionStartedAt, setSessionStartedAt] = useState<Date | null>(null);
   const [cardsStudied, setCardsStudied] = useState(0);
   const [notice, setNotice] = useState<Notice | null>(null);
   const didApplyDeckParam = useRef(false);
+  const sessionLogRef = useRef<StudySessionLog | null>(null);
   // Set synchronously while a grade is in flight. Without it a double-click or a
   // second keypress during the fetch graded the same card again, and on the last
   // card saved the session twice.
@@ -269,10 +273,9 @@ export default function StudySessions() {
   }, [currentCard, showBack]);
 
   const handleStartSession = async () => {
-    if (!selectedDeckId) return;
+    if (!selectedDeckId || !userId) return;
 
     setNotice(null);
-    setSessionStartedAt(new Date());
 
     const supabase = createClient();
     const { data: cards, error } = await supabase
@@ -301,6 +304,7 @@ export default function StudySessions() {
       return;
     }
 
+    sessionLogRef.current = createStudySessionLog(supabase, userId);
     setCardsToReview(due);
     setCurrentCardIndex(0);
     setShowBack(false);
@@ -308,53 +312,20 @@ export default function StudySessions() {
     setPhase('reviewing');
   };
 
-  const finishSession = async ({
-    finalCardsStudied = cardsStudied,
-  }: {
-    finalCardsStudied?: number;
-  } = {}) => {
-    if (!session?.user?.id) {
-      setNotice({ tone: 'error', text: 'Unable to save session because you are not signed in.' });
-      return;
-    }
-
-    const endedAt = new Date();
-    const elapsedMinutes = (endedAt.getTime() - (sessionStartedAt?.getTime() || endedAt.getTime())) / 60000;
-    const durationMinutes = finalCardsStudied > 0 ? Math.max(1, Math.round(elapsedMinutes || 0)) : 0;
-
-    const supabase = createClient();
-    const { error: sessionError } = await supabase
-      .from('study_sessions')
-      .insert([
-        {
-          user_id: session.user.id,
-          deck_id: selectedDeckId,
-          started_at: sessionStartedAt?.toISOString(),
-          ended_at: endedAt.toISOString(),
-          duration_minutes: durationMinutes,
-          cards_studied: finalCardsStudied,
-        },
-      ])
-      .select()
-      .single();
-
-    if (sessionError) {
-      console.error('session insert error', sessionError.message);
-      setNotice({ tone: 'error', text: 'Unable to save this study session.' });
-      return;
-    }
+  const finishSession = async (finalCardsStudied: number) => {
+    const saved = (await sessionLogRef.current?.finish()) ?? false;
 
     await Promise.all([loadSessions(), loadDecks()]);
-    setNotice({
-      tone: 'success',
-      text: `Session saved: ${finalCardsStudied} cards reviewed.`,
-    });
+    setNotice(
+      saved
+        ? { tone: 'success', text: `Session saved: ${countCards(finalCardsStudied)} reviewed.` }
+        : { tone: 'error', text: 'Your grades are saved, but this session could not be added to your study history.' }
+    );
     setPhase('idle');
     setSelectedDeckId('');
     setCardsToReview([]);
     setCurrentCardIndex(0);
     setShowBack(false);
-    setSessionStartedAt(null);
     setCardsStudied(0);
   };
 
@@ -386,6 +357,8 @@ export default function StudySessions() {
     }
     const body = await response.json().catch(() => null);
     const updated = body?.update ?? null;
+    setNotice(null);
+    sessionLogRef.current?.record(card.deck_id);
     // GAMIFICATION PAUSED: announceXp(body?.xp);
     void mutate((key) => Array.isArray(key) && key[0] === 'due-flashcards');
 
@@ -404,9 +377,7 @@ export default function StudySessions() {
       setCurrentCardIndex(nextIndex);
       setShowBack(false);
     } else {
-      await finishSession({
-        finalCardsStudied: nextCardsStudied,
-      });
+      await finishSession(nextCardsStudied);
     }
   };
 
@@ -417,7 +388,7 @@ export default function StudySessions() {
     onGrade: handleGrade,
   });
 
-  const totalDue = deckList.reduce((sum, deck) => sum + (deck.due_count || 0), 0);
+  const { data: totalDue, error: dueError } = useDueFlashcards({ enabled: true });
 
   const reportColumn = (
     <>
@@ -469,7 +440,7 @@ export default function StudySessions() {
                   <p className="mt-0.5 font-mono text-[11px] text-content-subtle">{formatSessionDate(item.started_at)}</p>
                 </div>
                 <div className="shrink-0 text-right font-mono text-xs text-content-muted">
-                  <p>{item.cards_studied || 0} cards</p>
+                  <p>{countCards(item.cards_studied || 0)}</p>
                   <p className="text-content-subtle">{formatMinutes(item.duration_minutes)}</p>
                 </div>
               </li>
@@ -493,7 +464,7 @@ export default function StudySessions() {
           <>
             <Chip>● Mode: one deck</Chip>
             <Chip tone="warning">
-              <Layers className="h-3 w-3" /> {totalDue} cards due
+              <Layers className="h-3 w-3" /> {totalDue ?? (dueError ? '—' : '…')} card{totalDue === 1 ? '' : 's'} due
             </Chip>
             {phase === 'reviewing' && selectedDeck ? <Chip tone="success">{selectedDeck.name}</Chip> : null}
           </>

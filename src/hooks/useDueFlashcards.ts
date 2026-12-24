@@ -12,6 +12,8 @@ import { createClient } from '@/lib/supabase-client';
  * card: `next_review_date` is a timestamptz, so "null or not after now" is
  * exactly isCardDue() in flashcardsDue.ts -- an unparseable date cannot exist
  * in that column. Own decks only, the same scope Daily Review queues from.
+ * Daily Review and Flashcard Revision show this count too, so they always agree
+ * with the badge.
  */
 const countDue = async (userId: string): Promise<number> => {
   const { count, error } = await createClient()
@@ -26,7 +28,10 @@ const countDue = async (userId: string): Promise<number> => {
 export function useDueFlashcards({ enabled }: { enabled: boolean }) {
   const { session } = useAuth();
   const userId = enabled ? session?.user?.id ?? null : null;
-  const swr = useSWR(userId ? ['due-flashcards', userId] : null, () => countDue(userId as string));
+  const swr = useSWR(userId ? ['due-flashcards', userId] : null, () => countDue(userId as string), {
+    // Cards fall due with time alone: a learning step brings one back in 1 or 10 minutes.
+    refreshInterval: 60_000,
+  });
 
   // GAMIFICATION PAUSED: the review pages now revalidate the 'due-flashcards' key directly.
   // // Reviewing a card pays XP, so an award is also the moment the count drops.

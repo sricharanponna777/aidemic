@@ -10,8 +10,15 @@
  * deliver: sixteen cards due produced "Item 1 of 15".
  */
 
-/** A session is a session, not an inbox. Cards beyond this carry to tomorrow. */
+/** A session is a session, not an inbox. A bigger backlog is taken this many at a time. */
 export const MAX_DAILY_REVIEW_FLASHCARDS = 15;
+
+/** Up to this many are done in one go, rather than leaving a handful behind. */
+export const WHOLE_BACKLOG_LIMIT = 20;
+
+/** How many of `due` cards one Daily Review session carries. */
+export const sessionCardCount = (due: number): number =>
+  due <= WHOLE_BACKLOG_LIMIT ? due : MAX_DAILY_REVIEW_FLASHCARDS;
 
 export type DueCard = { next_review_date?: string | null };
 
@@ -34,8 +41,27 @@ export const countDueCards = <T extends DueCard>(cards: readonly T[], now: Date)
 /** The due cards one session will actually carry. */
 export const selectDueCards = <T extends DueCard>(
   cards: readonly T[],
-  now: Date,
-  limit = MAX_DAILY_REVIEW_FLASHCARDS
-): T[] =>
-  // slice(0, -1) would drop the last due card instead of returning none.
-  limit > 0 ? cards.filter((card) => isCardDue(card.next_review_date, now)).slice(0, limit) : [];
+  now: Date
+): T[] => {
+  const due = cards.filter((card) => isCardDue(card.next_review_date, now));
+  return due.slice(0, sessionCardCount(due.length));
+};
+
+/**
+ * Share one session's minutes between its decks, by cards reviewed.
+ *
+ * Whole minutes that always add up to `total`: each boundary is rounded, not
+ * each share, so rounding never adds or loses a minute.
+ */
+export const splitMinutes = (total: number, cardCounts: readonly number[]): number[] => {
+  const cards = cardCounts.reduce((sum, count) => sum + count, 0);
+  let seen = 0;
+  let given = 0;
+  return cardCounts.map((count) => {
+    seen += count;
+    const upTo = cards > 0 ? Math.round((total * seen) / cards) : 0;
+    const share = upTo - given;
+    given = upTo;
+    return share;
+  });
+};

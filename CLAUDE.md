@@ -178,6 +178,8 @@ A model's time grows with the length of its reply, so long outputs are requested
 
 [src/lib/spacedRepetition.ts](src/lib/spacedRepetition.ts) implements the SM-2 algorithm. `updateSpacedRepetition()` computes the next review interval and ease factor. The dashboard aggregates retention rates, streaks, and goal progress using helpers from this file.
 
+**Due counts and sessions.** Every "N due" total (sidebar badge, Daily Review, Flashcard Revision) reads `useDueFlashcards`, so they cannot disagree; it re-counts each minute, because a learning step brings a card back in 1 or 10. `sessionCardCount` ([src/lib/flashcardsDue.ts](src/lib/flashcardsDue.ts)) sizes a Daily Review: every due card up to 20, else 15. Both pages write `study_sessions` only through [src/lib/studySessionLog.ts](src/lib/studySessionLog.ts), which saves after **every** graded card so that leaving early keeps the session, one row per deck, the decks sharing its minutes because every total sums the rows. Re-saving needs the UPDATE policy from migration `20261224130000`.
+
 ### Shared Types
 
 All TypeScript interfaces are in [src/types.ts](src/types.ts). Add new shared types here rather than co-locating them with components.

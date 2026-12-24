@@ -794,7 +794,7 @@ export default function Dashboard() {
           <>
             {metrics.dueCards > 0 ? (
               <Chip tone="warning">
-                <Layers className="h-3 w-3" /> {metrics.dueCards} cards due
+                <Layers className="h-3 w-3" /> {plural(metrics.dueCards, "card")} due
               </Chip>
             ) : null}
             <Link href="/dashboard/subjects" className={buttonStyles({ variant: "secondary", size: "sm" })}>

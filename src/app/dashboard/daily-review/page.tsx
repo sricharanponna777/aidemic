@@ -11,15 +11,13 @@ import { REVIEW_GRADES, useReviewShortcuts } from '@/hooks/useReviewShortcuts';
 import { hasCloze, maskAllCloze, revealAllCloze } from '@/lib/cloze';
 import { normalizeInsightLabel } from '@/lib/weaknesses';
 import { useAuth } from '@/hooks/useAuth';
+import { useDueFlashcards } from '@/hooks/useDueFlashcards';
 import { useUserSubjects } from '@/hooks/useUserSubjects';
 import { useToast } from '@/components/ToastProvider';
 import { cachedAiFetch } from '@/lib/aiCache';
 import { createClient } from '@/lib/supabase-client';
-import {
-  MAX_DAILY_REVIEW_FLASHCARDS,
-  countDueCards,
-  selectDueCards,
-} from '@/lib/flashcardsDue';
+import { selectDueCards, sessionCardCount } from '@/lib/flashcardsDue';
+import { createStudySessionLog, type StudySessionLog } from '@/lib/studySessionLog';
 import { formatInterval, previewNextReview } from '@/lib/spacedRepetition';
 import { readDueSubtopics, readStudentMastery } from '@/lib/mastery/read';
 import { MASTERY_LABEL, masteryBadgeTone } from '@/lib/masteryTone';
@@ -85,8 +83,6 @@ type WeakTopicSummary = {
 
 type Phase = 'idle' | 'loading' | 'reviewing' | 'summary';
 
-type DueCardRow = { next_review_date: string | null };
-
 const buildMicroQuestionBack = (question: ExamQuestion) => {
   const parts: string[] = [];
   if (question.questionType === 'mcq' && question.correctOption) {
@@ -123,18 +119,22 @@ export default function DailyReviewPage() {
   const userId = session?.user?.id;
 
   const [phase, setPhase] = useState<Phase>('idle');
-  const [dueFlashcardCount, setDueFlashcardCount] = useState(0);
-  const sessionFlashcardCount = Math.min(dueFlashcardCount, MAX_DAILY_REVIEW_FLASHCARDS);
+  // The sidebar badge reads the same key, so the two always show one number.
+  const { data: dueCount, error: dueError } = useDueFlashcards({ enabled: true });
+  const duePlaceholder = dueError ? '—' : '…';
+  const sessionFlashcardCount = sessionCardCount(dueCount ?? 0);
+  const carriedOver = (dueCount ?? 0) - sessionFlashcardCount;
   const [weakTopics, setWeakTopics] = useState<WeakTopicSummary[]>([]);
   const [isLoadingSummary, setIsLoadingSummary] = useState(true);
+  // Raised when a session ends, so the next one starts from fresh weak spots.
+  const [summaryVersion, setSummaryVersion] = useState(0);
   const [queue, setQueue] = useState<QueueItem[]>([]);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [showBack, setShowBack] = useState(false);
   const [selectedOption, setSelectedOption] = useState<'' | 'A' | 'B' | 'C' | 'D'>('');
   const [summary, setSummary] = useState<{ flashcardsStudied: number; microAttempted: number; microCorrect: number } | null>(null);
 
-  const sessionStartedAtRef = useRef<Date | null>(null);
-  const deckCountsRef = useRef<Map<string, number>>(new Map());
+  const sessionLogRef = useRef<StudySessionLog | null>(null);
   const microStatsRef = useRef({ attempted: 0, correct: 0 });
   // Set synchronously while a grade is in flight. Without it a double-click or a
   // second keypress during the fetch graded the same card again and counted it twice.
@@ -146,26 +146,12 @@ export default function DailyReviewPage() {
       setIsLoadingSummary(true);
       try {
         const supabase = createClient();
-        const [decksResponse, attemptsResponse] = await Promise.all([
-          supabase.from('flashcard_decks').select('id').eq('user_id', userId),
-          supabase
-            .from('exam_practice_attempts')
-            .select('subject, weakness_tags, weakness_analysis, created_at')
-            .eq('user_id', userId)
-            .order('created_at', { ascending: false })
-            .limit(30),
-        ]);
-
-        const deckIds = (decksResponse.data || []).map((deck: { id: string }) => deck.id);
-        let dueCount = 0;
-        if (deckIds.length > 0) {
-          const { data: cards } = await supabase
-            .from('flashcards')
-            .select('next_review_date')
-            .in('deck_id', deckIds);
-          dueCount = countDueCards((cards || []) as DueCardRow[], new Date());
-        }
-        setDueFlashcardCount(dueCount);
+        const attemptsResponse = await supabase
+          .from('exam_practice_attempts')
+          .select('subject, weakness_tags, weakness_analysis, created_at')
+          .eq('user_id', userId)
+          .order('created_at', { ascending: false })
+          .limit(30);
 
         // Preferred path: the Learning Spine knows which curriculum subtopics
         // are due and how weak they are, so the queue can name the actual gap
@@ -258,7 +244,7 @@ export default function DailyReviewPage() {
     };
 
     void loadSummary();
-  }, [userId, userSubjects]);
+  }, [userId, userSubjects, summaryVersion]);
 
   /**
    * Server-stored question for a subtopic the spine knows about.
@@ -406,9 +392,8 @@ export default function DailyReviewPage() {
         return;
       }
 
-      deckCountsRef.current = new Map();
       microStatsRef.current = { attempted: 0, correct: 0 };
-      sessionStartedAtRef.current = new Date();
+      sessionLogRef.current = createStudySessionLog(supabase, userId);
       setQueue(combined);
       setCurrentIndex(0);
       setShowBack(false);
@@ -458,28 +443,13 @@ export default function DailyReviewPage() {
   }));
 
   const finishReview = async () => {
-    if (userId) {
-      const supabase = createClient();
-      const endedAt = new Date();
-      const startedAt = sessionStartedAtRef.current ?? endedAt;
-      const durationMinutes = Math.max(1, Math.round((endedAt.getTime() - startedAt.getTime()) / 60000));
-      const entries = [...deckCountsRef.current.entries()];
-      await Promise.all(
-        entries.map(([deckId, count]) =>
-          supabase.from('study_sessions').insert({
-            user_id: userId,
-            deck_id: deckId,
-            started_at: startedAt.toISOString(),
-            ended_at: endedAt.toISOString(),
-            duration_minutes: durationMinutes,
-            cards_studied: count,
-          })
-        )
-      );
+    const log = sessionLogRef.current;
+    if (log && !(await log.finish())) {
+      showToast('error', 'Your grades are saved, but this session could not be added to your study history.');
     }
 
     setSummary({
-      flashcardsStudied: [...deckCountsRef.current.values()].reduce((sum, count) => sum + count, 0),
+      flashcardsStudied: log?.cardsStudied() ?? 0,
       microAttempted: microStatsRef.current.attempted,
       microCorrect: microStatsRef.current.correct,
     });
@@ -514,7 +484,7 @@ export default function DailyReviewPage() {
         return;
       }
       void mutate((key) => Array.isArray(key) && key[0] === 'due-flashcards');
-      deckCountsRef.current.set(card.deck_id, (deckCountsRef.current.get(card.deck_id) || 0) + 1);
+      sessionLogRef.current?.record(card.deck_id);
     } else {
       // Only server-stored questions produce evidence. The server re-marks the
       // selection against the question it saved, so `quality` here stays purely
@@ -569,6 +539,8 @@ export default function DailyReviewPage() {
 
   const resetToIdle = () => {
     setPhase('idle');
+    setSummaryVersion((version) => version + 1);
+    void mutate((key) => Array.isArray(key) && key[0] === 'due-flashcards');
     setQueue([]);
     setCurrentIndex(0);
     setShowBack(false);
@@ -579,7 +551,7 @@ export default function DailyReviewPage() {
   const remaining = queue.slice(currentIndex);
   const flashcardsLeft = remaining.filter((item) => item.kind === 'flashcard').length;
   const questionsLeft = remaining.length - flashcardsLeft;
-  const nothingDue = !isLoadingSummary && dueFlashcardCount === 0 && weakTopics.length === 0;
+  const nothingDue = !isLoadingSummary && dueCount === 0 && weakTopics.length === 0;
 
   const reportColumn = (
     <>
@@ -601,7 +573,7 @@ export default function DailyReviewPage() {
           <p className="text-sm font-semibold text-content">How this session works</p>
           <ul className="mt-2 space-y-1.5 text-[13px] text-content-subtle">
             <li>Your due flashcards come first in the mix</li>
-            <li>One quick question for every {FLASHCARDS_PER_MICROQUESTION} cards, aimed at a weak spot</li>
+            <li>Up to {MAX_WEAK_TOPICS} quick questions are mixed in, one for each weak spot targeted</li>
             <li>Rate each card and answer each question</li>
             <li>Your next review dates update as you go</li>
           </ul>
@@ -660,10 +632,11 @@ export default function DailyReviewPage() {
           <>
             <Chip>● Mode: spaced repetition</Chip>
             <Chip tone="warning">
-              <Layers className="h-3 w-3" /> {isLoadingSummary ? '…' : sessionFlashcardCount} cards due
+              <Layers className="h-3 w-3" /> {dueCount ?? duePlaceholder} card{dueCount === 1 ? '' : 's'} due
             </Chip>
             <Chip tone="danger">
-              <Target className="h-3 w-3" /> {isLoadingSummary ? '…' : weakTopics.length} weak spots
+              <Target className="h-3 w-3" /> {isLoadingSummary ? '…' : weakTopics.length} weak spot
+              {!isLoadingSummary && weakTopics.length === 1 ? '' : 's'} targeted
             </Chip>
           </>
         }
@@ -676,14 +649,14 @@ export default function DailyReviewPage() {
             <div className="border-b border-subtle p-5">
               <div className="grid gap-3 sm:grid-cols-2">
                 {/* The session is capped, so this is the capped number: it has to
-                    match the "Item 1 of N" the student sees once they start. The
-                    full backlog is spelled out underneath rather than hidden. */}
+                    match the cards the student is given once they start. The chip
+                    above is the whole backlog; the hint is the difference. */}
                 <Stat
                   label="Flashcards this session"
-                  value={isLoadingSummary ? '…' : sessionFlashcardCount}
+                  value={dueCount === undefined ? duePlaceholder : sessionFlashcardCount}
                   hint={
-                    !isLoadingSummary && dueFlashcardCount > sessionFlashcardCount
-                      ? `${dueFlashcardCount} due — the rest carry over to your next session`
+                    carriedOver > 0
+                      ? `${sessionFlashcardCount} of ${dueCount} due — the other ${carriedOver} will be in your next session`
                       : undefined
                   }
                 />
@@ -752,7 +725,7 @@ export default function DailyReviewPage() {
               <button
                 className={buttonStyles({ variant: 'primary', className: 'ml-auto max-sm:w-full' })}
                 onClick={handleStart}
-                disabled={isLoadingSummary || nothingDue}
+                disabled={isLoadingSummary || (dueCount === undefined && !dueError) || nothingDue}
               >
                 <Sparkles className="h-4 w-4" />
                 Start Daily Review
