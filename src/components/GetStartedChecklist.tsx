@@ -81,7 +81,7 @@ export function GetStartedChecklist({ items, loading = false }: { items: Checkli
           return (
             <li
               key={item.id}
-              className={`flex flex-wrap items-center gap-3 px-5 py-3.5 ${isNext ? 'bg-accent-muted/40' : ''}`}
+              className={`flex flex-wrap items-center gap-3 px-5 py-3.5 ${isNext ? 'bg-accent-muted/40' : item.done ? 'bg-success-muted' : ''}`}
             >
               <span
                 className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${
@@ -92,7 +92,7 @@ export function GetStartedChecklist({ items, loading = false }: { items: Checkli
               </span>
 
               <div className="min-w-0 flex-1">
-                <p className={`text-body font-semibold ${item.done ? 'text-content-subtle' : 'text-content'}`}>
+                <p className={`text-body font-semibold ${item.done ? 'text-success' : 'text-content'}`}>
                   {item.title}
                 </p>
                 {!item.done && <p className="text-body text-content-subtle">{item.body}</p>}

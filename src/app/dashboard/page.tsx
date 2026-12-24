@@ -9,6 +9,7 @@ import {
   BookOpen,
   Brain,
   CalendarDays,
+  Check,
   Compass,
   GraduationCap,
   Headphones,
@@ -629,6 +630,8 @@ export default function Dashboard() {
     description: string;
     href: string;
     status: string;
+    /** The student has done this stage's work, and it asks nothing of them right now. */
+    done: boolean;
     links: StageLink[];
   }[] = [
     {
@@ -637,6 +640,7 @@ export default function Dashboard() {
       description: "Study notes, flashcards and podcasts",
       href: "/dashboard/notes",
       status: metrics.deckCount > 0 ? `${plural(metrics.deckCount, "deck")} \u00b7 ${plural(metrics.totalCards, "card")}` : "Not started",
+      done: metrics.deckCount > 0,
       links: [
         { href: "/dashboard/notes", label: "Study notes", icon: BookOpen },
         { href: "/dashboard/flashcards", label: "Flashcards", icon: Layers },
@@ -649,6 +653,7 @@ export default function Dashboard() {
       description: "Flashcards and spaced repetition",
       href: "/dashboard/daily-review",
       status: metrics.dueCards > 0 ? `${metrics.dueCards} due` : metrics.sessionsCompleted > 0 ? "Up to date" : "Not started",
+      done: metrics.dueCards === 0 && metrics.sessionsCompleted > 0,
       links: [
         { href: "/dashboard/daily-review", label: "Daily Review", icon: ListChecks },
         { href: "/dashboard/study-sessions", label: "Flashcard Revision", icon: Brain },
@@ -664,6 +669,7 @@ export default function Dashboard() {
         metrics.examAttemptsCount > 0
           ? `${plural(metrics.examAttemptsCount, "attempt")}${metrics.latestPracticePercentage === null ? "" : ` \u00b7 latest ${metrics.latestPracticePercentage}%`}`
           : "Not started",
+      done: metrics.examAttemptsCount > 0,
       links: [
         { href: "/dashboard/ai-questions", label: "Smart Practice", icon: Target },
         { href: "/dashboard/blurt", label: "Blurting", icon: PenLine },
@@ -675,6 +681,7 @@ export default function Dashboard() {
       description: "Correct mistakes and strengthen weak topics",
       href: "/dashboard/exam-coach",
       status: focus ? plural(metrics.topWeaknesses.length, "weak area") : metrics.examAttemptsCount > 0 ? "No weak areas found" : "No evidence yet",
+      done: !focus && metrics.examAttemptsCount > 0,
       links: [{ href: "/dashboard/exam-coach", label: "Exam Coach", icon: Compass }],
     },
     {
@@ -683,6 +690,7 @@ export default function Dashboard() {
       description: "Timed papers under exam conditions",
       href: "/dashboard/mocks",
       status: metrics.mockAttemptsCount > 0 ? `${metrics.mockAttemptsCount} marked` : "Not started",
+      done: metrics.mockAttemptsCount > 0,
       links: [{ href: "/dashboard/mocks", label: "Open Mocks", icon: GraduationCap }],
     },
   ];
@@ -859,15 +867,21 @@ export default function Dashboard() {
               {stages.map((stage) => {
                 const Icon = GROUP_ICONS[stage.title] ?? Target;
                 const isNext = !isLoading && nextStep.stage === stage.key;
+                // "Up next" outranks done: a stage can be both, such as Practice once practised.
+                const isDone = !isLoading && !isNext && stage.done;
                 return (
                   <li key={stage.key} className="relative">
                     <div className="flex gap-3">
                       <span
                         className={`relative z-10 flex h-9 w-9 shrink-0 items-center justify-center rounded-full border ${
-                          isNext ? "border-transparent bg-accent text-accent-fg" : "border-subtle bg-surface text-content-subtle"
+                          isNext
+                            ? "border-transparent bg-accent text-accent-fg"
+                            : isDone
+                              ? "border-transparent bg-success text-white"
+                              : "border-subtle bg-surface text-content-subtle"
                         }`}
                       >
-                        <Icon className="h-4 w-4" aria-hidden="true" />
+                        {isDone ? <Check className="h-4 w-4" aria-hidden="true" /> : <Icon className="h-4 w-4" aria-hidden="true" />}
                       </span>
                       <div className="min-w-0 flex-1 space-y-2">
                         <Link
@@ -875,7 +889,9 @@ export default function Dashboard() {
                           className={`flex items-center justify-between gap-3 rounded-xl border px-4 py-3 transition-colors ${
                             isNext
                               ? "border-accent bg-accent-muted"
-                              : "border-subtle bg-surface hover:bg-surface-sunken"
+                              : isDone
+                                ? "border-success/30 bg-success-muted hover:border-success/50"
+                                : "border-subtle bg-surface hover:bg-surface-sunken"
                           }`}
                         >
                           <div className="min-w-0">
@@ -883,7 +899,7 @@ export default function Dashboard() {
                             <p className="text-[13px] text-content-subtle">{stage.description}</p>
                           </div>
                           <div className="flex shrink-0 flex-col items-end gap-1 text-right">
-                            {isNext ? <Chip tone="inverse">Up next</Chip> : null}
+                            {isNext ? <Chip tone="inverse">Up next</Chip> : isDone ? <Chip tone="success">Done</Chip> : null}
                             <span
                               className={`font-mono text-[11px] ${
                                 stage.key === "review" && metrics.dueCards > 0 ? "font-semibold text-warning" : "text-content-subtle"
