@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import { MarkdownContent } from '@/components/MarkdownContent';
 import { MathAnswerEditor } from '@/components/MathAnswerEditor';
-import { ListeningPlayer } from '@/components/ListeningPlayer';
+import { PaperSheet } from '@/components/PaperSheet';
 import { ACCENTS, isLanguageSubject } from '@/lib/curriculum/languages';
 import { buttonStyles } from '@/components/ui/button';
 import { PageHero } from '@/components/ui/feedback';
@@ -47,12 +47,6 @@ import type { PaperTranscriptEntry, StudentSafePaper } from '@/types';
  * any other paper at /dashboard/ai-questions/paper/[paperId] (`paperPath`). A
  * paper opened at the other one's URL is moved onto its own.
  */
-
-const LETTERS = ['A', 'B', 'C', 'D'];
-
-/** Tallest answer box, in mm. A 40-mark mock question at 8 mm a mark would be taller than
- *  A4 itself; the sheet already tells students to carry on on a separate page. */
-const MAX_ANSWER_SPACE_MM = 240;
 
 type Tone = 'info' | 'success' | 'error';
 
@@ -415,87 +409,14 @@ export function PrintedPaper() {
       ) : null}
 
       {/* ── The printable sheet ──────────────────────────────────────────── */}
-      <article className="rounded-card border border-subtle bg-surface p-6 print:rounded-none print:border-0 print:p-[14mm] print:shadow-none">
-        <header className="border-b border-strong pb-4">
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 className="text-title text-content">{paper.topic}</h2>
-            <span className="text-caption font-semibold text-content-muted">Paper {paper.paperCode}</span>
-          </div>
-          <p className="mt-1 text-caption text-content-muted">
-            {paper.subject}
-            {paper.specification ? ` · ${paper.specification}` : ''} · {totalMarks} marks
-            {paper.durationMinutes ? ` · Time allowed: ${timeAllowed(paper.durationMinutes)}` : ''}
-          </p>
-          <p className="mt-3 text-caption text-content-subtle">
-            Answer in the space under each question. If you need more room, carry on
-            on a separate sheet and write <strong>{paper.paperCode}</strong> at the top of it.
-            Photograph every page, in order, and upload them here.
-          </p>
-        </header>
-
-        {paper.sourceMaterial ? (
-          <section className="mt-5 border-b border-subtle pb-5">
-            <h3 className="text-caption font-bold uppercase tracking-wide text-content-subtle">Source material</h3>
-            <MarkdownContent className="mt-2 text-sm leading-7 text-content" content={paper.sourceMaterial} />
-          </section>
-        ) : null}
-
-        <ol className="mt-5 space-y-6">
-          {paper.questions.map((question, index) => (
-            <li key={index} data-print-question className="border-b border-subtle pb-5 last:border-0">
-              <div className="flex items-start justify-between gap-4">
-                <div className="min-w-0 flex-1">
-                  <QuestionNumber number={index + 1} />
-                  {question.listening ? (
-                    <>
-                      {/* The sheet carries no audio: it says where to hear the recording. */}
-                      <p className="mt-1.5 text-caption font-semibold text-content-muted">
-                        Listening: play this question&apos;s recording on the paper&apos;s page
-                        {question.listening.plays ? `, ${question.listening.plays === 1 ? 'once' : question.listening.plays + ' times'} at most` : ''}.
-                      </p>
-                      <ListeningPlayer
-                        src={`/api/mocks/audio?sheet=${paperId}&q=${index}`}
-                        plays={question.listening.plays}
-                        countKey={`aidemic-listen-sheet:${paperId}:${index}`}
-                      />
-                    </>
-                  ) : null}
-                  <MarkdownContent className="mt-1.5 text-content" content={question.question} />
-                </div>
-                <span className="shrink-0 text-caption font-semibold text-content-muted">
-                  [{question.marks} {question.marks === 1 ? 'mark' : 'marks'}]
-                </span>
-              </div>
-
-              {question.questionType === 'mcq' ? (
-                <ul className="mt-3 space-y-2">
-                  {question.options.map((option, optionIndex) => (
-                    <li key={optionIndex} className="flex items-start gap-3">
-                      <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded border border-strong text-caption font-bold text-content-muted">
-                        {LETTERS[optionIndex]}
-                      </span>
-                      <MarkdownContent inline className="text-content" content={option} />
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <div
-                  data-print-lines
-                  className="mt-3 rounded border border-subtle"
-                  style={{ height: `${Math.min(MAX_ANSWER_SPACE_MM, Math.max(24, question.marks * 8))}mm` }}
-                />
-              )}
-            </li>
-          ))}
-        </ol>
-      </article>
+      <PaperSheet paper={paper} />
 
       {/* ── Upload ───────────────────────────────────────────────────────── */}
       {!isMarked ? (
         <section className="rounded-card border border-subtle bg-surface p-6 print:hidden">
           <PanelHeading icon={Camera}>Your written pages</PanelHeading>
           <p className="mt-1 text-caption text-content-subtle">
-            Photograph each page in order, in good light, with the whole sheet in frame — or upload a PDF
+            Photograph each page you wrote on, in order, in good light, with the whole sheet in frame — or upload a PDF
             straight from a scanner app.
           </p>
 

@@ -125,7 +125,7 @@ export async function POST(request: Request) {
         '- Copy the student\'s words as written, including spelling mistakes, wrong facts, wrong units, wrong arithmetic and unfinished sentences. Never fix, complete, reorder or improve anything.',
         '- Never add a word, number, symbol or unit that is not on the page, even when the intended answer seems obvious.',
         '- Keep calculation working line by line, in the order written. Write maths as the student wrote it, using plain text or LaTeX for notation (e.g. x^2, \\\\frac{a}{b}).',
-        '- For a multiple-choice question, transcribe only the letter the student chose (A, B, C or D). Use "" if no choice is clearly marked, or if more than one is marked and none is crossed out.',
+        '- For a multiple-choice question, transcribe only the letter the student chose (A, B, C or D). Use "" if no choice is clearly marked, or if more than one is marked and none is crossed out. The sheet prints an empty box beside each letter: a cross or tick in a box chooses that letter, and a box scribbled over is a cancelled choice.',
         '- Crossed-out text is not an answer: leave it out.',
         '- A word you cannot read at all: write [illegible] in its place and lower the confidence. Never guess a word and present it as read.',
         '- If a question has no answer on any page, return "" for it with confidence 0. Never invent an answer.',
