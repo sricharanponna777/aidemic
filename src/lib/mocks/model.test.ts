@@ -13,7 +13,6 @@ import {
   LINK_FROM,
   timeAllowed,
   shortTime,
-  durations,
   outOfOrder,
   sittable,
   scheduleDate,
@@ -270,7 +269,7 @@ describe('timed attempts', () => {
     expect(at({ [one.id]: 'ready', [two.id]: 'marked' })[2]).toBeNull();
   });
   it('accepts any whole minute from 35 minutes to 2 hours 15 minutes', () => {
-    for (const minutes of [...durations, 50, 134])
+    for (const minutes of [35, 50, 134, 135])
       expect(parsePapers([{ ...two, minutes }], topics)?.[0].minutes).toBe(minutes);
     expect([35, 60, 135].map(shortTime)).toEqual(['35 min', '1 hr', '2 hr 15 min']);
   });

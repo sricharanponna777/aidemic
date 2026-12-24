@@ -164,8 +164,6 @@ export function outOfOrder(
 /** The shortest and longest time a custom mock paper may be given: 35 minutes to 2 hours 15. */
 export const MIN_MINUTES = 35;
 export const MAX_MINUTES = 135;
-/** The times offered in the list; the student can type any other whole minute between the limits. */
-export const durations = [MIN_MINUTES, 45, 60, 75, 90, 105, 120, MAX_MINUTES];
 export const validMinutes = (n: number) => Number.isInteger(n) && n >= MIN_MINUTES && n <= MAX_MINUTES;
 /** "1 hr 45 min", for a list or a chip. */
 export const shortTime = (minutes: number) =>
