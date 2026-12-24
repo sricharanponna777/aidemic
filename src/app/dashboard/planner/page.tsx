@@ -16,6 +16,7 @@ import { readDueSubtopics } from '@/lib/mastery/read';
 import type { Summary } from '@/lib/mocks/model';
 import { timetabledPapers } from '@/lib/mocks/examDates';
 import { useToast } from '@/components/ToastProvider';
+import { PlanCalendar, type CalendarEvent } from './PlanCalendar';
 
 type SubjectRow = StudentSubjectRow & {
   target_grade: string | null;
@@ -51,9 +52,6 @@ type SubjectInfo = {
 const MAX_WEAK_TOPICS = 6;
 
 const PLAN_TERM_NAME = 'AIDemic Revision Plan';
-
-const formatDay = (iso: string) =>
-  new Intl.DateTimeFormat('en', { weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(`${iso}T00:00:00`));
 
 export default function PlannerPage() {
   const { session } = useAuth();
@@ -339,13 +337,17 @@ export default function PlannerPage() {
     }
   };
 
-  const itemsByDate = useMemo(() => {
-    const groups = new Map<string, PlanRow[]>();
-    for (const item of items) {
-      groups.set(item.planned_date, [...(groups.get(item.planned_date) ?? []), item]);
-    }
-    return [...groups.entries()].sort((a, b) => a[0].localeCompare(b[0]));
-  }, [items]);
+  const calendarEvents = useMemo<CalendarEvent[]>(
+    () =>
+      countdowns.map((exam) => ({
+        key: exam.key,
+        date: exam.examDate,
+        label: exam.label,
+        detail: exam.session ? SESSION_LABELS[exam.session] : null,
+        mockHref: 'mockId' in exam ? `/dashboard/mocks?mock=${exam.mockId}` : null,
+      })),
+    [countdowns]
+  );
 
   const doneCount = items.filter((i) => i.status === 'done').length;
 
@@ -359,6 +361,55 @@ export default function PlannerPage() {
       <Wand2 className="h-4 w-4" />
       {isGenerating ? 'Generating…' : items.length > 0 ? 'Regenerate plan' : 'Generate plan'}
     </button>
+  );
+
+  const calendar = (
+    <PlanCalendar events={calendarEvents} sessions={items}>
+      {(item) => (
+        <li key={item.id} className="flex items-center gap-3 px-4 py-3">
+          <button
+            type="button"
+            onClick={() => toggleItem(item)}
+            aria-pressed={item.status === 'done'}
+            aria-label={item.status === 'done' ? 'Mark as not done' : 'Mark as done'}
+            className="shrink-0 text-success"
+          >
+            {item.status === 'done' ? (
+              <CheckCircle2 className="h-5 w-5" />
+            ) : (
+              <Circle className="h-5 w-5 text-content-subtle" />
+            )}
+          </button>
+          <div className="min-w-0 flex-1">
+            <p className={`text-body ${item.status === 'done' ? 'text-content-subtle line-through' : 'text-content'}`}>
+              {item.title}
+            </p>
+            <p className="font-mono text-xs text-content-subtle">
+              {item.estimated_minutes ?? 30} min
+              {item.subtopic_id ? (
+                <>
+                  {' · '}
+                  <Link
+                    href={`/dashboard/daily-review?subtopic=${item.subtopic_id}`}
+                    className="font-semibold text-accent hover:underline"
+                  >
+                    Practise now
+                  </Link>
+                </>
+              ) : null}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => deleteItem(item.id)}
+            className="shrink-0 text-content-subtle transition hover:text-danger"
+            aria-label="Remove session"
+          >
+            <Trash2 className="h-4 w-4" />
+          </button>
+        </li>
+      )}
+    </PlanCalendar>
   );
 
   const reportColumn = (
@@ -478,13 +529,10 @@ export default function PlannerPage() {
           </div>
         ) : items.length === 0 ? (
           <>
-            <div className="flex-1 p-5">
-              <EmptyState
-                icon={Wand2}
-                title="No plan yet"
-                description="Generate a timetable and it will appear here, weighted toward your weak topics."
-              />
-            </div>
+            <p className="border-b border-subtle px-5 py-3 text-[13px] text-content-muted">
+              No plan yet. Generate a timetable to add revision sessions to the calendar, weighted toward your weak topics.
+            </p>
+            {calendar}
             <div className="flex justify-end border-t border-subtle p-4">{generateButton}</div>
           </>
         ) : (
@@ -494,64 +542,10 @@ export default function PlannerPage() {
                 <span className="font-semibold text-content">{doneCount}</span> of{' '}
                 <span className="font-semibold text-content">{items.length}</span> sessions done
               </span>
-              <span>{itemsByDate.length} days planned</span>
+              <span>{new Set(items.map((i) => i.planned_date)).size} days planned</span>
             </StatusBar>
 
-            <section className="flex-1 space-y-3 p-5" aria-label="Revision timetable">
-              {itemsByDate.map(([date, dayItems]) => (
-                <div key={date} className="rounded-lg border border-subtle bg-surface">
-                  <h2 className="border-b border-subtle px-4 py-2.5 font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-content-subtle">
-                    {formatDay(date)}
-                  </h2>
-                  <ul className="divide-y divide-subtle">
-                    {dayItems.map((item) => (
-                      <li key={item.id} className="flex items-center gap-3 px-4 py-3">
-                        <button
-                          type="button"
-                          onClick={() => toggleItem(item)}
-                          aria-pressed={item.status === 'done'}
-                          aria-label={item.status === 'done' ? 'Mark as not done' : 'Mark as done'}
-                          className="shrink-0 text-success"
-                        >
-                          {item.status === 'done' ? (
-                            <CheckCircle2 className="h-5 w-5" />
-                          ) : (
-                            <Circle className="h-5 w-5 text-content-subtle" />
-                          )}
-                        </button>
-                        <div className="min-w-0 flex-1">
-                          <p className={`text-body ${item.status === 'done' ? 'text-content-subtle line-through' : 'text-content'}`}>
-                            {item.title}
-                          </p>
-                          <p className="font-mono text-xs text-content-subtle">
-                            {item.estimated_minutes ?? 30} min
-                            {item.subtopic_id ? (
-                              <>
-                                {' · '}
-                                <Link
-                                  href={`/dashboard/daily-review?subtopic=${item.subtopic_id}`}
-                                  className="font-semibold text-accent hover:underline"
-                                >
-                                  Practise now
-                                </Link>
-                              </>
-                            ) : null}
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => deleteItem(item.id)}
-                          className="shrink-0 text-content-subtle transition hover:text-danger"
-                          aria-label="Remove session"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ))}
-            </section>
+            {calendar}
 
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-subtle p-4">
               <p className="font-mono text-xs text-content-subtle max-sm:hidden">Regenerating replaces today&apos;s and later sessions</p>

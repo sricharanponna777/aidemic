@@ -616,7 +616,7 @@ export default function StudySessions() {
                       >
                         <span className="flex items-center gap-1.5 text-body font-semibold">
                           {label}
-                          <kbd className="rounded border border-white/35 px-1 text-[10px] font-semibold opacity-90">{shortcut}</kbd>
+                          <kbd className="rounded border border-current/35 px-1 text-[10px] font-semibold opacity-90">{shortcut}</kbd>
                         </span>
                         <span className="block font-mono text-caption opacity-90">{formatInterval(interval_days)}</span>
                       </button>

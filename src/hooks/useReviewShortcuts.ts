@@ -60,10 +60,11 @@ export function useReviewShortcuts({
 }
 
 /** Shared labels/tones for the four SM-2 grades, so the review surfaces and
- *  any future review UI stay consistent. Index === quality. */
+ *  any future review UI stay consistent. Index === quality.
+ *  Red, amber, green, blue in both themes; the dark theme's tones are pale, so they take dark text. */
 export const REVIEW_GRADES = [
-  { quality: 0, label: 'Again', key: '1', tone: 'bg-danger text-white' },
-  { quality: 1, label: 'Hard', key: '2', tone: 'bg-warning text-white' },
-  { quality: 2, label: 'Good', key: '3', tone: 'bg-accent text-accent-fg' },
-  { quality: 3, label: 'Easy', key: '4', tone: 'bg-success text-white' },
+  { quality: 0, label: 'Again', key: '1', tone: 'bg-danger text-white dark:text-slate-950' },
+  { quality: 1, label: 'Hard', key: '2', tone: 'bg-warning text-slate-950' },
+  { quality: 2, label: 'Good', key: '3', tone: 'bg-success text-slate-950' },
+  { quality: 3, label: 'Easy', key: '4', tone: 'bg-info text-white dark:text-slate-950' },
 ] as const;

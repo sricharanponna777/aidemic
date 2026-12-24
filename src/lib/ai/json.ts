@@ -1,4 +1,4 @@
-import { repairJsonLatexBackslashes } from '@/lib/mathText';
+import { repairJsonLatexBackslashes, repairUnicodeText } from '@/lib/mathText';
 
 export type OpenAIResponseBody = {
   output_text?: string;
@@ -18,17 +18,20 @@ export type ChatCompletionsResponseBody = {
 
 type Coercer<T> = (value: unknown) => T | null;
 
+const repairStrings = (_key: string, value: unknown) => (typeof value === 'string' ? repairUnicodeText(value) : value);
+
 /**
  * JSON.parse, retried once with LaTeX backslashes repaired. A model that writes "\sqrt{2}"
  * inside a JSON string (one backslash: an invalid escape) otherwise fails the whole response.
+ * Double-escaped characters ("\\u03bc" left as text) are repaired in every string.
  */
 export const parseJsonLenient = (text: string): unknown => {
   try {
-    return JSON.parse(text);
+    return JSON.parse(text, repairStrings);
   } catch (error) {
     const repaired = repairJsonLatexBackslashes(text);
     if (repaired === text) throw error;
-    return JSON.parse(repaired);
+    return JSON.parse(repaired, repairStrings);
   }
 };
 

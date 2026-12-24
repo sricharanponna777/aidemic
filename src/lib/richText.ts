@@ -19,7 +19,7 @@
  */
 import katex from 'katex';
 import 'katex/contrib/mhchem';
-import { LATEX_COMMAND_PATTERN, normalizeEquationEnvironments, normalizeLatexControlCharacters } from '@/lib/mathText';
+import { LATEX_COMMAND_PATTERN, normalizeEquationEnvironments, normalizeLatexControlCharacters, repairUnicodeText } from '@/lib/mathText';
 
 /** `markdown`: blocks and inline formatting. `inline`: one line, inline formatting only.
  *  `plain`: no markdown at all (a student's typed answer), just maths and line breaks. */
@@ -243,7 +243,7 @@ function wrapBareMatrixFormulaLines(value: string): string {
 const DOUBLED_SLASH_LETTER = /(^|[\s(])\\\\([A-Za-z])\\\\(?=$|[\s.,;:!?)])/g;
 
 function normalizeSource(raw: string): string {
-  let text = normalizeLatexControlCharacters(String(raw ?? ''))
+  let text = normalizeLatexControlCharacters(repairUnicodeText(String(raw ?? '')))
     .replace(/[\uE000\uE001]/g, '')
     .replace(/\r\n?/g, '\n')
     .replace(DOUBLED_SLASH_LETTER, '$1\\($2\\)');

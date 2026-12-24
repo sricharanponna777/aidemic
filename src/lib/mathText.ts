@@ -44,6 +44,35 @@ export function normalizeLatexControlCharacters(value: string): string {
     .replace(new RegExp(`\\n(?=(?:${NEWLINE_COMMAND_TAILS})(?![A-Za-z]))`, 'g'), () => '\\n');
 }
 
+// A code span or fence, where "\u03bc" may be the thing being taught.
+const CODE = /(```[\s\S]*?```|`[^`\n]*`)/;
+// A surrogate pair, or one character that is not half of a pair.
+const UNICODE_ESCAPE = /\\{1,2}u(d[89ab][0-9a-f]{2})\\{1,2}u(d[c-f][0-9a-f]{2})|\\{1,2}u(?!d[89a-f])([0-9a-f]{4})/gi;
+
+/**
+ * A model that double-escapes its JSON ("\\u03bcm") leaves the code itself in the text, so
+ * "μm" was shown as "\u03bcm". Turns such codes into their character. ASCII ones are left
+ * alone: nobody escapes a plain letter by accident. Safe to run twice.
+ */
+export function repairUnicodeText(value: string): string {
+  return value
+    // One stored mock has U+0002 and "126", often twice over, wherever the model meant an arrow.
+    .replace(/(?:\u0002126)+/g, '→')
+    // Never text. \b, \t, \n, \f and \r stay: normalizeLatexControlCharacters reads them.
+    .replace(/[\u0000-\u0007\u000e-\u001f]/g, '')
+    .split(CODE)
+    .map((part, i) =>
+      i % 2
+        ? part
+        : part.replace(UNICODE_ESCAPE, (match, high?: string, low?: string, single?: string) => {
+            if (high && low) return String.fromCharCode(parseInt(high, 16), parseInt(low, 16));
+            const code = parseInt(single ?? '', 16);
+            return code >= 0xa0 ? String.fromCharCode(code) : match;
+          }),
+    )
+    .join('');
+}
+
 // Fixes copy-paste artifact where \frac{A}{B} appears as stacked lines "A\nB\nB\nA"
 function fixStackedFractions(expr: string): string {
   return expr.replace(

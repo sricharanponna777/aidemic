@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { renderRichText } from './richText';
+import { repairUnicodeText } from './mathText';
 
 const md = (value: string) => renderRichText(value, 'markdown');
 const inline = (value: string) => renderRichText(value, 'inline');
@@ -288,5 +289,24 @@ describe('modes', () => {
   it('handles empty input', () => {
     expect(md('')).toBe('');
     expect(md(null as unknown as string)).toBe('');
+  });
+});
+
+describe('double-escaped characters', () => {
+  it('shows the character, in prose and inside maths', () => {
+    const html = md('The cell is 2.0 \\u03bcm. \\(\\frac{10000\\ \\u03bcm}{2.0\\ \\u03bcm}=5000\\) and \\(\\text{2 \\u03bcm}\\)');
+    expect(html).not.toMatch(/u?03bc|math-fallback/);
+    expect(textOf(html)).toContain('2.0 μm.');
+    expect(textOf(md('Given x \\\\u2260 0'))).toContain('x ≠ 0');
+    expect(textOf(md('\\ud83d\\ude00'))).toContain('😀');
+  });
+
+  it('leaves code, ASCII codes, half pairs and LaTeX commands alone', () => {
+    expect(textOf(md('Python prints `\\u03bc`'))).toContain('\\u03bc');
+    expect(repairUnicodeText('\\u0041 \\ud83d \\underline{x} \\uparrow')).toBe('\\u0041 \\ud83d \\underline{x} \\uparrow');
+  });
+
+  it('restores garbled arrows and drops other control characters', () => {
+    expect(repairUnicodeText('cells \u0002126\u0002126 tissues\u0001')).toBe('cells → tissues');
   });
 });
