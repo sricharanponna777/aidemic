@@ -57,8 +57,8 @@ export type Paper = {
   real?: number;
   /** A full mock's paper: the topic ids chosen for each option block, keyed by block key. */
   choices?: Record<string, string[]>;
-  /** A full mock's paper: its exam date (YYYY-MM-DD), counted down on the planner. Set at creation
-   *  only. Custom mocks made before their date box was removed may still have one. */
+  /** A full mock's paper: its exam date (YYYY-MM-DD), counted down on the planner. Set at
+   *  creation only. */
   date?: string;
 };
 /** `full`: every real paper of the course, built by the server and fixed once created. */
