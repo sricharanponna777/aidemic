@@ -888,7 +888,7 @@ export function DiagramAnswerInput({ diagramSpec: rawDiagramSpec, value, onChang
                     }
                   >
                     {lines.map((line, lineIndex) => (
-                      <tspan key={lineIndex} x={pos.x} y={pos.y - ((lines.length - 1) / 2 - lineIndex) * LINE_HEIGHT} dominantBaseline="middle">
+                      <tspan key={lineIndex} x={x + width / 2} y={y + height / 2 - ((lines.length - 1) / 2 - lineIndex) * LINE_HEIGHT} dominantBaseline="middle">
                         {line}
                       </tspan>
                     ))}
@@ -897,7 +897,7 @@ export function DiagramAnswerInput({ diagramSpec: rawDiagramSpec, value, onChang
                 {readOnly && (state === 'correct' || state === 'wrong') ? <StatusBadge x={x + width} y={y} correct={state === 'correct'} /> : null}
                 {/* In review, show the correct label under a wrongly/blank-filled node */}
                 {readOnly && state === 'wrong' ? (
-                  <text x={pos.x} y={y + height + FONT_SIZE} fontSize={FONT_SIZE * 0.85} textAnchor="middle" className="fill-emerald-600 dark:fill-emerald-400">
+                  <text x={x + width / 2} y={y + height + FONT_SIZE} fontSize={FONT_SIZE * 0.85} textAnchor="middle" className="fill-emerald-600 dark:fill-emerald-400">
                     {node.correctLabel}
                   </text>
                 ) : null}
@@ -1025,14 +1025,14 @@ export function DiagramAnswerInput({ diagramSpec: rawDiagramSpec, value, onChang
                   }
                 >
                   {lines.map((line, lineIndex) => (
-                    <tspan key={lineIndex} x={pos.x} y={pos.y - ((lines.length - 1) / 2 - lineIndex) * LINE_HEIGHT} dominantBaseline="middle">
+                    <tspan key={lineIndex} x={x + width / 2} y={y + height / 2 - ((lines.length - 1) / 2 - lineIndex) * LINE_HEIGHT} dominantBaseline="middle">
                       {line}
                     </tspan>
                   ))}
                 </text>
                 {readOnly && (state === 'correct' || state === 'wrong') ? <StatusBadge x={x + width} y={y} correct={state === 'correct'} /> : null}
                 {readOnly && state === 'wrong' ? (
-                  <text x={pos.x} y={y + height + FONT_SIZE} fontSize={FONT_SIZE * 0.85} textAnchor="middle" className="fill-emerald-600 dark:fill-emerald-400">
+                  <text x={x + width / 2} y={y + height + FONT_SIZE} fontSize={FONT_SIZE * 0.85} textAnchor="middle" className="fill-emerald-600 dark:fill-emerald-400">
                     {palette?.options.find((o) => o.id === slot.correctOption)?.label ?? slot.correctOption}
                   </text>
                 ) : null}
