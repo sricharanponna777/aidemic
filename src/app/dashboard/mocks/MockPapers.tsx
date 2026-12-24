@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { FileText, Lock, Printer, Timer } from 'lucide-react';
 import { Button, buttonStyles } from '@/components/ui/button';
 import { Chip } from '@/components/ui/telemetry';
-import { calendarDay, dayFormat, outOfOrder, type Mock } from '@/lib/mocks/model';
+import { calendarDay, dayFormat, outOfOrder, shortTime, type Mock } from '@/lib/mocks/model';
 import { paperPath } from '@/lib/papers/constants';
 
 export function MockPapers({
@@ -48,7 +48,7 @@ export function MockPapers({
                   <Chip tone={ready && !blocked ? 'success' : printed ? 'warning' : 'neutral'}>{status}</Chip>
                 </div>
                 <p className="mt-1.5 text-sm text-content-muted">
-                  {paper.minutes} min · {marks} {marks === 1 ? 'mark' : 'marks'}
+                  {shortTime(paper.minutes)} · {marks} {marks === 1 ? 'mark' : 'marks'}
                   {paper.date && ' · ' + dayFormat.format(calendarDay(paper.date))}
                 </p>
               </div>

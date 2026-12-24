@@ -1,7 +1,16 @@
 import { createClient } from '@/lib/supabase-server';
 import { readExamBody } from '@/lib/ai/readExamBody';
 import { createAdminClient } from '@/lib/supabase-admin';
-import { datesProblem, outOfOrder, parsePapers, pendingPaper, scheduleDate, sittable, uuid } from '@/lib/mocks/model';
+import {
+  datesProblem,
+  MIN_MINUTES,
+  outOfOrder,
+  parsePapers,
+  pendingPaper,
+  scheduleDate,
+  sittable,
+  uuid,
+} from '@/lib/mocks/model';
 import type { Paper } from '@/lib/mocks/model';
 import {
   courseTopics,
@@ -151,7 +160,9 @@ async function handle(request: Request) {
       mock.runs[paper.id] = await generateMock(db, user.id, course, topics, paper, view);
     } else if (action === 'generate') {
       const { topics, course } = await courseTopics(db, user.id, mock.student_subject_id);
-      if (!parsePapers([paper], topics, course))
+      // Mocks saved when 30 minutes was offered cannot be edited, so their papers keep that time.
+      const minutes = paper.minutes === 30 ? MIN_MINUTES : paper.minutes;
+      if (!parsePapers([{ ...paper, minutes }], topics, course))
         throw new MockError('Your syllabus has changed. Review your selections.');
       mock.runs[paper.id] = await generateMock(db, user.id, course, topics, paper);
     } else if (action === 'print') {

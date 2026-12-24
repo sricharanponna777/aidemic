@@ -161,7 +161,17 @@ export function outOfOrder(
     ? 'Upload your answers to ' + before.name + ' and have them marked to unlock this paper.'
     : 'Please finish ' + before.name + ' to unlock this paper.';
 }
-export const durations = [30, 45, 60, 90];
+/** The shortest and longest time a custom mock paper may be given: 35 minutes to 2 hours 15. */
+export const MIN_MINUTES = 35;
+export const MAX_MINUTES = 135;
+/** The times offered in the list; the student can type any other whole minute between the limits. */
+export const durations = [MIN_MINUTES, 45, 60, 75, 90, 105, 120, MAX_MINUTES];
+export const validMinutes = (n: number) => Number.isInteger(n) && n >= MIN_MINUTES && n <= MAX_MINUTES;
+/** "1 hr 45 min", for a list or a chip. */
+export const shortTime = (minutes: number) =>
+  [minutes >= 60 && Math.floor(minutes / 60) + ' hr', (minutes % 60 || minutes < 60) && (minutes % 60) + ' min']
+    .filter(Boolean)
+    .join(' ');
 /** "1 hour 45 minutes", the way a real paper's cover states its time allowed. */
 export function timeAllowed(minutes: number) {
   const hours = Math.floor(minutes / 60);
@@ -288,7 +298,7 @@ export function parsePapers(raw: unknown, topics: Topic[], course?: UserSubject)
       typeof p.name !== 'string' ||
       !p.name.trim() ||
       p.name.length > 80 ||
-      !durations.includes(p.minutes) ||
+      !validMinutes(p.minutes) ||
       !validMarks(p.totalMarks, course) ||
       (course && fixedMarkScheme(course, []) !== null && p.totalMarks !== FIXED_TOTAL) ||
       !Array.isArray(p.selected) ||

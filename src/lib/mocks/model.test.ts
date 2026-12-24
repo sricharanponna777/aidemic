@@ -12,6 +12,8 @@ import {
   MAX_QUESTIONS,
   LINK_FROM,
   timeAllowed,
+  shortTime,
+  durations,
   outOfOrder,
   sittable,
   scheduleDate,
@@ -145,7 +147,9 @@ describe('custom syllabuses', () => {
       { totalMarks: 0 },
       { totalMarks: 1.5 },
       { totalMarks: '30' },
-      { minutes: 20 },
+      { minutes: 34 },
+      { minutes: 136 },
+      { minutes: 50.5 },
       { selected: ['foreign'] },
       { selected: ['field'] },
       { name: ' ' },
@@ -264,6 +268,11 @@ describe('timed attempts', () => {
     expect(at({ [one.id]: 'marked', [two.id]: 'unanswered' })).toEqual([null, null, null]);
     // Each paper waits only for the one before it: re-sitting Paper 1 does not relock Paper 3.
     expect(at({ [one.id]: 'ready', [two.id]: 'marked' })[2]).toBeNull();
+  });
+  it('accepts any whole minute from 35 minutes to 2 hours 15 minutes', () => {
+    for (const minutes of [...durations, 50, 134])
+      expect(parsePapers([{ ...two, minutes }], topics)?.[0].minutes).toBe(minutes);
+    expect([35, 60, 135].map(shortTime)).toEqual(['35 min', '1 hr', '2 hr 15 min']);
   });
   it('states the time allowed the way a paper does', () => {
     expect([45, 60, 90, 105, 135, 150].map(timeAllowed)).toEqual([

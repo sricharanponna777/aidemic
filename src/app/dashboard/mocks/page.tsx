@@ -27,11 +27,14 @@ import {
   datesProblem,
   dayFormat,
   allocate,
-  durations,
+  MAX_MINUTES,
+  MIN_MINUTES,
+  shortTime,
   fixedMarkScheme,
   MAX_QUESTIONS,
   maxTotalMarks,
   validMarks,
+  validMinutes,
   newPaper,
   sittable,
   type Draft,
@@ -42,6 +45,7 @@ import {
 } from '@/lib/mocks/model';
 import { paperPath } from '@/lib/papers/constants';
 import type { FullTemplate } from '@/lib/mocks/full';
+import { DurationField } from './DurationField';
 import { Syllabus } from './Syllabus';
 import { FullMockSetup } from './FullMockSetup';
 import { NewMock } from './NewMock';
@@ -460,6 +464,7 @@ export default function MocksPage() {
   for (const slot of slots) distribution.set(slot.topic, (distribution.get(slot.topic) ?? 0) + slot.marks);
   const maxMarks = maxTotalMarks(subject);
   const invalidPaper = included.find((p) => !validMarks(p.totalMarks, subject));
+  const invalidTime = included.find((p) => !validMinutes(p.minutes));
   const unset = included.some((p) => !sittable(topics, p, subject));
   const today = new Date().toLocaleDateString('en-CA');
   const dateProblem = datesProblem(included, dated, today);
@@ -468,6 +473,7 @@ export default function MocksPage() {
     !!included.length &&
     included.every((p) => p.name.trim()) &&
     !invalidPaper &&
+    !invalidTime &&
     !!topics.length &&
     !unset &&
     !dateProblem;
@@ -479,10 +485,12 @@ export default function MocksPage() {
       <Panel className="space-y-3">
         <h2 className="break-words font-semibold">{paper.name}</h2>
         <div className="flex flex-wrap gap-2">
-          <Chip>
-            <Clock className="size-3" />
-            {paper.minutes} min
-          </Chip>
+          {validMinutes(paper.minutes) && (
+            <Chip>
+              <Clock className="size-3" />
+              {shortTime(paper.minutes)}
+            </Chip>
+          )}
           {validMarks(paper.totalMarks, subject) && (
             <Chip>
               {paper.totalMarks} {paper.totalMarks === 1 ? 'mark' : 'marks'}
@@ -636,7 +644,7 @@ export default function MocksPage() {
               </Button>
             )}
           </div>
-          <div className="grid grid-cols-2 gap-3 text-sm font-medium sm:grid-cols-[minmax(0,1fr)_7rem_7rem_10rem]">
+          <div className="grid grid-cols-2 gap-3 text-sm font-medium sm:grid-cols-[minmax(0,1fr)_10rem_7rem_10rem]">
             <label className="col-span-2 sm:col-span-1">
               Paper name
               <input
@@ -646,20 +654,7 @@ export default function MocksPage() {
                 onChange={(e) => edit({ name: e.target.value })}
               />
             </label>
-            <label>
-              Duration
-              <select
-                value={paper.minutes}
-                className={fieldStyles('mt-1')}
-                onChange={(e) => edit({ minutes: Number(e.target.value) })}
-              >
-                {durations.map((n) => (
-                  <option key={n} value={n}>
-                    {n} min
-                  </option>
-                ))}
-              </select>
-            </label>
+            <DurationField key={paper.id} minutes={paper.minutes} onChange={(minutes) => edit({ minutes })} />
             <label>
               Total marks
               <input
@@ -688,6 +683,12 @@ export default function MocksPage() {
               />
             </label>
           </div>
+          {invalidTime && (
+            <p role="alert" className="text-sm text-danger">
+              Enter a time from {shortTime(MIN_MINUTES)} to {shortTime(MAX_MINUTES)} for{' '}
+              {invalidTime.name || 'this paper'}.
+            </p>
+          )}
           {invalidPaper ? (
             <p role="alert" className="text-sm text-danger">
               Enter a whole number from 1 to {maxMarks} for {invalidPaper.name || 'this paper'}.
