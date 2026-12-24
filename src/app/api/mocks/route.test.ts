@@ -476,9 +476,13 @@ it('creates a mock only from papers that can be sat, then never edits or deletes
   const one = { ...newPaper(1), selected: [urban] };
   const two = newPaper(2);
 
-  // With no way to edit it afterwards, a paper with no syllabus could never be sat.
-  const unset = await post({ action: 'save', student_subject_id: subjectId, title: 'June', papers: [one, two] });
-  expect(unset).toEqual({ status: 400, body: { error: 'Choose the topics for every paper before saving the mock.' } });
+  const unset = await post({
+    action: 'save', student_subject_id: subjectId, title: 'June', papers: [{ ...one, selected: [] }, two],
+  });
+  expect(unset).toEqual({
+    status: 400,
+    body: { error: 'Choose the topics for at least one paper before saving the mock.' },
+  });
   expect(tables.timed_mocks ?? []).toEqual([]);
 
   const created = await post({
@@ -496,6 +500,28 @@ it('creates a mock only from papers that can be sat, then never edits or deletes
   const deleted = await post({ action: 'delete', id: mock.id, version: mock.version });
   expect(deleted).toEqual({ status: 400, body: { error: 'Unknown action.' } });
   expect(tables.timed_mocks).toEqual(stored);
+
+  // A paper saved without topics takes them once, when the paper before it is finished.
+  const waiting = (await post({ action: 'save', student_subject_id: subjectId, title: 'May', papers: [one, two] }))
+    .body as Mock;
+  expect(waiting.papers[1].selected).toEqual([]);
+  const row = tables.timed_mocks.find((m) => m.id === waiting.id)!;
+  const choose = (paperId: string, selected: string[]) =>
+    post({ action: 'topics', id: waiting.id, version: row.version, paperId, minutes: 60, totalMarks: 40, selected });
+  expect(await choose(two.id, [urban])).toEqual({
+    status: 409,
+    body: { error: 'Please finish Paper 1 to unlock this paper.' },
+  });
+  expect((await choose(one.id, [urban])).status).toBe(409);
+  row.runs = {
+    [one.id]: { id: crypto.randomUUID(), state: 'unanswered', questions: [], answers: [], deadline: 0, source: '' },
+  };
+  expect((await choose(two.id, [])).status).toBe(400);
+  expect((await choose(two.id, [crypto.randomUUID()])).status).toBe(400);
+  const set = await choose(two.id, [urban]);
+  expect(set.status).toBe(200);
+  expect((set.body as Mock).papers).toEqual([one, { ...two, minutes: 60, totalMarks: 40, selected: [urban] }]);
+  expect((await choose(two.id, [urban])).status).toBe(409);
 });
 
 it('refuses an early submit whose answer is irrelevant, and leaves the paper unmarked once time is up', async () => {

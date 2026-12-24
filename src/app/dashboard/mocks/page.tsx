@@ -49,13 +49,14 @@ import { Syllabus } from './Syllabus';
 import { FullMockSetup } from './FullMockSetup';
 import { NewMock } from './NewMock';
 import { MockPapers } from './MockPapers';
+import { PaperTopics } from './PaperTopics';
 import { Sitting, Results } from './Sitting';
 import { readMock, request, message, send } from './client';
 
 export default function MocksPage() {
   const router = useRouter();
   const { subjects, isLoading, error: subjectError } = useUserSubjects();
-  const [view, setView] = useState<'list' | 'new' | 'full' | 'papers' | 'edit' | 'review'>('list');
+  const [view, setView] = useState<'list' | 'new' | 'full' | 'papers' | 'topics' | 'edit' | 'review'>('list');
   const [fullSetup, setFullSetup] = useState<{
     subjectId: string;
     template: FullTemplate;
@@ -72,9 +73,9 @@ export default function MocksPage() {
   const subject = subjects.find((s) => s.id === draft?.student_subject_id);
   const paper = draft?.papers.find((p) => p.id === active);
   const pending = saved && pendingPaper(saved);
-  // A paper with no topics chosen is left out when the mock is saved, so Paper 1 can be generated
-  // without setting up Paper 2. A saved mock can't be changed, so a left-out paper can't be added later.
-  const included = draft?.papers.filter((p) => p.selected.length > 0) ?? [];
+  // A paper may be saved with no topics, so Paper 1 can be generated without setting up Paper 2.
+  // Its topics are chosen from the paper list once the paper before it is finished.
+  const chosen = draft?.papers.filter((p) => p.selected.length > 0) ?? [];
   // Setup is only for a new mock, which exists only in the browser until it is saved.
   const dirty = view === 'edit' && !!draft;
 
@@ -196,6 +197,39 @@ export default function MocksPage() {
     }
   }
 
+  async function chooseTopics(paperId: string) {
+    if (!saved) return;
+    setActive(paperId);
+    setError('');
+    setNotice('');
+    setBusy('Loading syllabus…');
+    try {
+      setTopics(await request<Topic[]>('/api/mocks?subject=' + saved.student_subject_id));
+      setView('topics');
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setBusy('');
+    }
+  }
+
+  async function saveTopics({ id, minutes, totalMarks, selected }: Paper) {
+    if (!saved) return;
+    setError('');
+    setBusy('Saving…');
+    try {
+      remember(
+        await send({ action: 'topics', id: saved.id, version: saved.version, paperId: id, minutes, totalMarks, selected })
+      );
+      setView('papers');
+      setNotice('Topics saved. Generate the paper when you’re ready to sit it.');
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setBusy('');
+    }
+  }
+
   async function perform(action: 'save' | 'generate' | 'start' | 'print', paperId = active) {
     if (!draft || !draft.papers.some((p) => p.id === paperId)) return;
     setActive(paperId);
@@ -216,7 +250,7 @@ export default function MocksPage() {
         mock = await send({
           action: 'save',
           title: draft.title,
-          papers: included,
+          papers: draft.papers,
           student_subject_id: draft.student_subject_id,
         });
         remember(mock);
@@ -317,11 +351,40 @@ export default function MocksPage() {
           mock={saved}
           busy={!!busy}
           perform={perform}
+          chooseTopics={chooseTopics}
           review={(id) => {
             setActive(id);
             setNotice('');
             setError('');
             setView('review');
+          }}
+        />
+      </Workspace>
+    );
+
+  if (view === 'topics' && saved && subject && paper)
+    return (
+      <Workspace>
+        <PageHeader
+          title={<span className="break-words">{paper.name}</span>}
+          icon={Timer}
+          eyebrow="Mocks / Choose topics"
+          description={saved.title}
+          className="border-b border-subtle"
+        />
+        <PageLinks page="/dashboard/mocks" />
+        {feedback}
+        <PaperTopics
+          key={paper.id}
+          initial={paper}
+          papers={saved.papers}
+          topics={topics}
+          course={subject}
+          busy={!!busy}
+          save={saveTopics}
+          back={() => {
+            setError('');
+            setView('papers');
           }}
         />
       </Workspace>
@@ -454,24 +517,24 @@ export default function MocksPage() {
 
   const fixed = fixedMarkScheme(subject, paper.selected);
   // Nothing is sat yet, so only the first paper can be generated from setup.
-  const blocked = outOfOrder({ papers: included, runs: {} }, paper.id);
+  const blocked = outOfOrder({ papers: draft.papers, runs: {} }, paper.id);
   const slots = allocate(topics, paper, fixed);
   const distribution = new Map<string, number>();
   for (const slot of slots) distribution.set(slot.topic, (distribution.get(slot.topic) ?? 0) + slot.marks);
   const maxMarks = maxTotalMarks(subject);
-  const invalidPaper = included.find((p) => !validMarks(p.totalMarks, subject));
-  const invalidTime = included.find((p) => !validMinutes(p.minutes));
-  const unset = included.some((p) => !sittable(topics, p, subject));
+  const invalidPaper = draft.papers.find((p) => !validMarks(p.totalMarks, subject));
+  const invalidTime = draft.papers.find((p) => !validMinutes(p.minutes));
+  const unset = chosen.some((p) => !sittable(topics, p, subject));
   const valid =
     draft.title.trim() &&
-    !!included.length &&
-    included.every((p) => p.name.trim()) &&
+    !!chosen.length &&
+    draft.papers.every((p) => p.name.trim()) &&
     !invalidPaper &&
     !invalidTime &&
     !!topics.length &&
     !unset;
-  const leftOut = draft.papers.filter((p) => !included.includes(p));
-  const canGenerate = valid && !!slots.length && included.includes(paper);
+  const later = draft.papers.filter((p) => !chosen.includes(p));
+  const canGenerate = valid && !!slots.length && chosen.includes(paper);
   const sidebar = (
     <>
       <PanelHeading icon={Radar}>Paper overview</PanelHeading>
@@ -541,10 +604,11 @@ export default function MocksPage() {
               Some selected topics give a paper no questions. Choose more before you save.
             </p>
           )}
-          {!!leftOut.length && (
+          {!!later.length && !!chosen.length && (
             <p className="text-sm text-content-muted">
-              {leftOut.map((p) => p.name || 'A paper').join(', ')} {leftOut.length === 1 ? 'has' : 'have'} no topics
-              and will not be in the mock. A mock can’t be changed once it’s saved.
+              {later.map((p) => p.name || 'A paper').join(', ')} {later.length === 1 ? 'has' : 'have'} no topics
+              yet. You can choose them from this mock when you reach that paper. Only the last
+              paper can be removed.
             </p>
           )}
         </div>
@@ -619,7 +683,8 @@ export default function MocksPage() {
                 {p.name || 'Paper ' + (i + 1)}
               </Button>
             ))}
-            {draft.papers.length > 1 && (
+            {/* Only the last paper can go, so the rest keep their order, and Paper 1 always stays. */}
+            {draft.papers.length > 1 && paper === draft.papers[draft.papers.length - 1] && (
               <Button
                 variant="danger-ghost"
                 size="sm"
@@ -627,8 +692,8 @@ export default function MocksPage() {
                 onClick={() => {
                   if (paper.selected.length && !window.confirm('Remove ' + (paper.name || 'this paper') + ' and its topics?'))
                     return;
-                  const rest = draft.papers.filter((p) => p.id !== paper.id);
-                  replace(rest, rest[Math.max(0, draft.papers.indexOf(paper) - 1)].id);
+                  const rest = draft.papers.slice(0, -1);
+                  replace(rest, rest[rest.length - 1].id);
                 }}
               >
                 <Trash2 className="size-4" />

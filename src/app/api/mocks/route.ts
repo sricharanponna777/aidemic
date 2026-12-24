@@ -86,7 +86,8 @@ async function handle(request: Request) {
     if (!body) throw new MockError('Invalid request.');
     const receivedAt = Date.now();
     const { action, id, version, paperId, runId } = body;
-    // A mock is fixed once it is created: it can be sat, but never edited or deleted.
+    // A mock is fixed once it is created: it can be sat, but never edited or deleted. Only a
+    // paper created without topics is still open, for `topics` below to finish.
     if (action === 'save') {
       if (id) throw new MockError('A mock cannot be changed once it is created.', 409);
       if (!uuid(body.student_subject_id)) throw new MockError('Choose a subject.');
@@ -95,9 +96,12 @@ async function handle(request: Request) {
       const title = typeof body.title === 'string' ? body.title.trim() : '';
       if (!papers || !title || title.length > 100)
         throw new MockError('Check the mock name, papers and syllabus.');
-      // With no way to edit it later, a paper with no syllabus could never be sat.
-      if (papers.some((paper) => !sittable(topics, paper, course)))
-        throw new MockError('Choose the topics for every paper before saving the mock.');
+      // A paper may wait for its topics until its turn comes, but one whose topics give it no
+      // question could never be sat, and nor could any paper after it.
+      const chosen = papers.filter((paper) => paper.selected.length > 0);
+      if (!chosen.length) throw new MockError('Choose the topics for at least one paper before saving the mock.');
+      if (chosen.some((paper) => !sittable(topics, paper, course)))
+        throw new MockError('Some selected topics give a paper no questions. Choose more before saving the mock.');
       const result = await admin
         .from('timed_mocks')
         .insert({ user_id: user.id, student_subject_id: body.student_subject_id, title, papers })
@@ -133,7 +137,14 @@ async function handle(request: Request) {
       if (result.error) throw result.error;
       return Response.json(studentView(await loadMock(admin, user.id, result.data.id)));
     }
-    if (action !== 'generate' && action !== 'print' && action !== 'start' && action !== 'answers' && action !== 'submit')
+    if (
+      action !== 'topics' &&
+      action !== 'generate' &&
+      action !== 'print' &&
+      action !== 'start' &&
+      action !== 'answers' &&
+      action !== 'submit'
+    )
       throw new MockError('Unknown action.');
     if (!uuid(id) || !Number.isInteger(version)) throw new MockError('Invalid mock.');
     const mock = await loadMock(admin, user.id, id);
@@ -145,11 +156,20 @@ async function handle(request: Request) {
     const run = mock.runs[paper.id];
     // A paper regenerated before anyone opened it leaves recordings nothing points at.
     const replaced = action === 'generate' && run?.state === 'ready' ? run : undefined;
-    if (action === 'generate' || action === 'start' || action === 'print') {
+    if (action === 'topics' || action === 'generate' || action === 'start' || action === 'print') {
       const reason = outOfOrder(mock, paper.id);
       if (reason) throw new MockError(reason, 409);
     }
-    if (action === 'generate' && mock.kind === 'full') {
+    if (action === 'topics') {
+      if (mock.kind === 'full' || paper.selected.length || run)
+        throw new MockError('This paper’s topics are already set.', 409);
+      const { topics, course } = await courseTopics(db, user.id, mock.student_subject_id);
+      const { minutes, totalMarks, selected } = body;
+      const chosen = parsePapers([{ ...paper, minutes, totalMarks, selected }], topics, course)?.[0];
+      if (!chosen || !sittable(topics, chosen, course))
+        throw new MockError('Check the paper’s topics, time and marks.');
+      Object.assign(paper, chosen);
+    } else if (action === 'generate' && mock.kind === 'full') {
       const { topics, course } = await courseTopics(db, user.id, mock.student_subject_id);
       const resolved = resolveFullMock(course, topics);
       const view = 'template' in resolved ? resolved.template.papers.find((p) => p.real === paper.real) : undefined;

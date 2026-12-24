@@ -9,11 +9,13 @@ export function MockPapers({
   mock,
   busy,
   perform,
+  chooseTopics,
   review,
 }: {
   mock: Mock;
   busy: boolean;
   perform: (action: 'start' | 'generate' | 'print', paperId: string) => void;
+  chooseTopics: (paperId: string) => void;
   review: (paperId: string) => void;
 }) {
   const hasReady = mock.papers.some((p) => mock.runs[p.id]?.state === 'ready' && !outOfOrder(mock, p.id));
@@ -39,7 +41,7 @@ export function MockPapers({
                     ? 'Unanswered'
                     : paper.selected.length
                       ? 'Set up'
-                      : 'No syllabus selected';
+                      : 'No topics yet';
           return (
             <section key={paper.id} className="flex flex-wrap items-center justify-between gap-4 py-5">
               <div className="min-w-0 flex-1 basis-56">
@@ -77,7 +79,11 @@ export function MockPapers({
                 <Button disabled={busy} onClick={() => perform('generate', paper.id)}>
                   Generate paper
                 </Button>
-              ) : null}
+              ) : (
+                <Button disabled={busy} onClick={() => chooseTopics(paper.id)}>
+                  Choose topics
+                </Button>
+              )}
             </section>
           );
         })}

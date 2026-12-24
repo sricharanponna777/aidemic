@@ -315,8 +315,8 @@ export function parsePapers(raw: unknown, topics: Topic[], course?: UserSubject)
   return papers;
 }
 /**
- * Whether a paper can be generated: its syllabus gives it at least one question. A mock
- * cannot be edited once it is created, so it is created only from papers that can be.
+ * Whether a paper can be generated: its syllabus gives it at least one question. A paper's
+ * topics cannot be changed once they are saved, so only ones that can be are.
  */
 export const sittable = (topics: Topic[], paper: Paper, course: UserSubject) =>
   allocate(topics, paper, fixedMarkScheme(course, paper.selected)).length > 0;
