@@ -28,8 +28,9 @@ const PREFIX = 'aidemic-ai-cache:';
  * 2: the December 2026 marking fixes (each answer marked against its own question).
  * 3: low-effort answers ("idk", keyboard mash) marked as blank.
  * 4: nothing marked while any answer is blank or low-effort.
+ * 5: nothing marked while an answer has nothing to do with its question.
  */
-const CACHE_VERSION = 4;
+const CACHE_VERSION = 5;
 
 type Entry = { savedAt: number; value: unknown };
 

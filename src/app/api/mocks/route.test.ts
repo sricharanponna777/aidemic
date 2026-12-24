@@ -497,3 +497,62 @@ it('creates a mock only from papers that can be sat, then never edits or deletes
   expect(deleted).toEqual({ status: 400, body: { error: 'Unknown action.' } });
   expect(tables.timed_mocks).toEqual(stored);
 });
+
+it('refuses an early submit whose answer is irrelevant, and leaves the paper unmarked once time is up', async () => {
+  const owner = crypto.randomUUID();
+  const paper = { ...newPaper(1), selected: ['urban'], totalMarks: 1 };
+  const runId = crypto.randomUUID();
+  const mockId = crypto.randomUUID();
+  const live = (deadline: number) => ({
+    [paper.id]: {
+      id: runId,
+      attemptId: crypto.randomUUID(),
+      course: { id: 'course', subject: 'geography', exam_type: 'gcse', exam_board: 'aqa' },
+      state: 'live',
+      deadline,
+      seconds: 0,
+      source: '',
+      answers: ['cheese'],
+      questions: [{ curriculumId: 'urban', questionType: 'open', question: 'Name a city.', marks: 1, options: [] }],
+    },
+  });
+  const tables: Record<string, Record<string, unknown>[]> = {
+    user_profiles: [{ id: owner, role: 'student' }],
+    timed_mocks: [
+      { id: mockId, user_id: owner, title: 'Summer', version: 1, papers: [paper], runs: live(Date.now() + 60000) },
+    ],
+  };
+  f.db.auth.getUser.mockResolvedValue({ data: { user: { id: owner } } });
+  f.db.from.mockImplementation(memoryTables(tables));
+  let attempt = false;
+  vi.stubGlobal('fetch', async () =>
+    Response.json({ choices: [{ message: { content: JSON.stringify({ verdicts: [{ item: 1, attempt }] }) } }] })
+  );
+  const submit = (answer: string) =>
+    POST(
+      new Request('http://localhost/api/mocks', {
+        method: 'POST',
+        body: JSON.stringify({
+          action: 'submit', id: mockId, version: tables.timed_mocks[0].version, paperId: paper.id, runId, answers: [answer],
+        }),
+      })
+    );
+  const state = () => (tables.timed_mocks[0].runs as Mock['runs'])[paper.id].state;
+  try {
+    const refused = await submit('cheese');
+    expect(refused.status).toBe(422);
+    expect((await refused.json()).error).toMatch(/question 1 doesn't answer the question/);
+    expect(state()).toBe('live');
+
+    tables.timed_mocks[0].runs = live(Date.now() - 1);
+    expect((await submit('cheese')).status).toBe(200);
+    expect(state()).toBe('unanswered');
+
+    attempt = true;
+    tables.timed_mocks[0].runs = live(Date.now() + 60000);
+    expect((await submit('Paris')).status).toBe(200);
+    expect(state()).toBe('locked');
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

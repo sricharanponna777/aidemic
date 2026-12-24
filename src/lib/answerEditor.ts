@@ -77,3 +77,9 @@ export function answerToEditorHtml(value: string): string {
     })
     .join('');
 }
+
+/** The one character a paste may put in an answer (an accent, a symbol), or null when it holds more. */
+export function pastedCharacter(text: string): string | null {
+  const characters = [...text.trim().normalize('NFC')];
+  return characters.length === 1 ? characters[0] : null;
+}

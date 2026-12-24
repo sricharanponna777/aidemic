@@ -31,7 +31,8 @@ import { normalizePlotSpec } from '@/lib/ai/plotSpec';
 import { normalizeDiagramTemplateSelection, resolveDiagramSpec } from '@/lib/ai/diagramTemplate';
 import { safe, sanitizeFigureUrl, txt } from '@/lib/ai/text';
 import { answerToText } from '@/lib/richText';
-import { findMissingAnswers, missingAnswerMessage } from '@/lib/lowEffort';
+import { findMissingAnswers, irrelevantAnswerMessage, missingAnswerMessage } from '@/lib/lowEffort';
+import { findIrrelevantAnswers } from '@/lib/ai/answerRelevance';
 import {
   normalizeBoard,
   normalizeExamType,
@@ -1096,6 +1097,15 @@ export async function POST(request: Request) {
     const missingKeyError = getMissingHostedKeyError(config);
     if (missingKeyError) {
       return NextResponse.json({ error: missingKeyError }, { status: 500 });
+    }
+
+    // Nor is anything marked while an answer has nothing to do with its question. A mock's
+    // answers were checked when it was submitted (api/mocks), while they could still be changed.
+    const irrelevant = timed
+      ? []
+      : await timer.step('relevanceMs', () => findIrrelevantAnswers(payload.questions, payload.answers));
+    if (irrelevant.length > 0) {
+      return NextResponse.json({ error: irrelevantAnswerMessage(irrelevant), irrelevant }, { status: 422 });
     }
 
     // Every question type in DETERMINISTIC_QUESTION_TYPES is marked by code, so

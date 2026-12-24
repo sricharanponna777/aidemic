@@ -21,6 +21,10 @@ import {
   transition,
   updateMock,
 } from '@/lib/mocks/server';
+import { findIrrelevantAnswers } from '@/lib/ai/answerRelevance';
+import { checkAiRateLimit } from '@/lib/ai/rateLimit';
+import { irrelevantAnswerMessage } from '@/lib/lowEffort';
+import { answerToText } from '@/lib/richText';
 import { generateMock } from '@/lib/mocks/generate';
 import { removeRunAudio } from '@/lib/mocks/listening';
 import { buildFullPaper, buildFullPapers, resolveFullMock, sameFullPaper } from '@/lib/mocks/full';
@@ -178,6 +182,21 @@ async function handle(request: Request) {
     } else {
       if (!run || run.id !== runId) throw new MockError('Attempt not found.', 404);
       transition(run, paper, action, body.answers, action === 'start' ? Date.now() : receivedAt);
+      // Checked here rather than when marking, because a submitted paper cannot be edited. Early,
+      // the submit is refused and the sitting goes on; once time is up the paper stays unmarked.
+      // A student out of AI requests is not checked: mark-answers refuses them anyway.
+      if (
+        action === 'submit' &&
+        run.state === 'locked' &&
+        run.questions.some((q) => q.questionType === 'open') &&
+        (await checkAiRateLimit(db, 'markAnswers')).allowed
+      ) {
+        const irrelevant = await findIrrelevantAnswers(run.questions, run.answers.map(answerToText));
+        if (irrelevant.length > 0) {
+          if (receivedAt < run.deadline) throw new MockError(irrelevantAnswerMessage(irrelevant), 422);
+          run.state = 'unanswered';
+        }
+      }
     }
     await updateMock(admin, user.id, mock);
     if (replaced) await removeRunAudio(user.id, replaced);

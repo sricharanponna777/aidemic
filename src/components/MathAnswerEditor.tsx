@@ -30,7 +30,7 @@ import {
 import { MonoLabel } from '@/components/ui/telemetry';
 import { MarkdownContent } from '@/components/MarkdownContent';
 import { buttonStyles } from '@/components/ui/button';
-import { answerToEditorHtml, insertSnippet, LATEX_SNIPPETS, type LatexSnippet } from '@/lib/answerEditor';
+import { answerToEditorHtml, insertSnippet, LATEX_SNIPPETS, pastedCharacter, type LatexSnippet } from '@/lib/answerEditor';
 import { renderMath } from '@/lib/richText';
 
 type MathAnswerEditorProps = {
@@ -88,6 +88,8 @@ type LatexPanel = { open: false } | { open: true; latex: string; pos: number | n
  * runs it through `answerToText`, which keeps bold, lists, sub/superscripts and the LaTeX, and
  * drops colour, highlight and alignment. Plain text (a scan transcript, an older answer) is
  * loaded with each `\( … \)` turned into a maths node.
+ *
+ * Answers are typed, not pasted: a paste of more than one character is refused, in the fx panel too.
  */
 export function MathAnswerEditor(props: MathAnswerEditorProps) {
   const { disabled = false, label = 'Your answer', value, className = '' } = props;
@@ -118,6 +120,7 @@ function EditableAnswer({
   const [panel, setPanel] = useState<LatexPanel>({ open: false });
   const [textColor, setTextColor] = useState(TEXT_COLORS[0].value);
   const [highlightColor, setHighlightColor] = useState(HIGHLIGHT_COLORS[0].value);
+  const [pasteRefused, setPasteRefused] = useState(false);
   const toolbarRef = useRef<HTMLDivElement>(null);
   const lastEmitted = useRef(value);
   const onChangeRef = useRef(onChange);
@@ -155,11 +158,19 @@ function EditableAnswer({
           style: `min-height: ${rows * 1.6 + 1}rem`,
           'aria-label': label ?? 'Answer',
         },
+        // Always handled here: the clipboard's HTML can hold more than its plain text does.
+        handlePaste: (view, event) => {
+          const character = pastedCharacter(event.clipboardData?.getData('text/plain') ?? '');
+          if (character) view.dispatch(view.state.tr.insertText(character).scrollIntoView());
+          setPasteRefused(!character);
+          return true;
+        },
       },
       onUpdate: ({ editor: current }) => {
         const next = current.isEmpty ? '' : current.getHTML();
         lastEmitted.current = next;
         onChangeRef.current(next);
+        setPasteRefused(false);
       },
     },
     [extensions],
@@ -211,10 +222,15 @@ function EditableAnswer({
           </div>
         ) : null}
         {panel.open && editor ? (
-          <LatexPanel key={panel.pos ?? 'new'} editor={editor} panel={panel} close={() => setPanel({ open: false })} />
+          <LatexPanel key={panel.pos ?? 'new'} editor={editor} panel={panel} close={() => setPanel({ open: false })} onPasteRefused={setPasteRefused} />
         ) : null}
         <EditorContent editor={editor} />
       </div>
+      {pasteRefused ? (
+        <p role="alert" className="mt-1 text-sm text-danger">
+          Pasting is turned off for answers. Type your answer instead.
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -500,7 +516,17 @@ function Toolbar({
 
 // ─── fx: the LaTeX panel ───────────────────────────────────────────────────────────────
 
-function LatexPanel({ editor, panel, close }: { editor: Editor; panel: Extract<LatexPanel, { open: true }>; close: () => void }) {
+function LatexPanel({
+  editor,
+  panel,
+  close,
+  onPasteRefused,
+}: {
+  editor: Editor;
+  panel: Extract<LatexPanel, { open: true }>;
+  close: () => void;
+  onPasteRefused: (refused: boolean) => void;
+}) {
   const [latex, setLatex] = useState(panel.latex);
   const inputRef = useRef<HTMLInputElement>(null);
   const editing = panel.pos !== null;
@@ -550,7 +576,15 @@ function LatexPanel({ editor, panel, close }: { editor: Editor; panel: Extract<L
         <input
           ref={inputRef}
           value={latex}
-          onChange={(event) => setLatex(event.target.value)}
+          onChange={(event) => {
+            setLatex(event.target.value);
+            onPasteRefused(false);
+          }}
+          onPaste={(event) => {
+            if (pastedCharacter(event.clipboardData.getData('text/plain'))) return;
+            event.preventDefault();
+            onPasteRefused(true);
+          }}
           onKeyDown={(event) => {
             if (event.key === 'Enter') {
               event.preventDefault();

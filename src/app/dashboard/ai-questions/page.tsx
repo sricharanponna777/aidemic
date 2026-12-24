@@ -802,7 +802,10 @@ export default function AIQuestionsPage() {
       });
       const body = await response.json();
       if (!response.ok) {
-        setStatus({ tone: 'error', text: body.error || 'Marking failed.' });
+        // As with a blank: when the clock ran out there is no changing it, so the mock stays unmarked.
+        const unmarked = auto && Array.isArray(body.irrelevant);
+        if (unmarked) setTimedOut(true);
+        setStatus({ tone: 'error', text: unmarked ? TIMED_OUT_MESSAGE : body.error || 'Marking failed.' });
         return;
       }
 

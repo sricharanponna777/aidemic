@@ -57,6 +57,13 @@ export const getVisionConfig = () => {
   return { ...config, model };
 };
 
+/** Very cheap model that checks answers are relevant before marking (answerRelevance.ts). */
+export const getRelevanceConfig = () => {
+  const config = getAIConfig();
+  const model = txt(process.env.AI_RELEVANCE_MODEL || '', 120) || (config.isOpenRouter ? 'deepseek/deepseek-v4.1-flash-1214' : config.model);
+  return { ...config, model };
+};
+
 export const getTTSConfig = () => {
   const baseUrl = normalizeBaseUrl(process.env.TTS_BASE_URL || 'https://openrouter.ai/api/v1');
   const apiKey = txt(process.env.TTS_API_KEY || process.env.AI_API_KEY || process.env.OPENAI_API_KEY || '', 300);

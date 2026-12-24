@@ -1,5 +1,14 @@
 import type { Mock } from '@/lib/mocks/model';
 
+export class RequestError extends Error {
+  constructor(
+    message: string,
+    readonly status: number
+  ) {
+    super(message);
+  }
+}
+
 export async function request<T>(path: string, body?: object): Promise<T> {
   const res = await fetch(
     path,
@@ -8,7 +17,7 @@ export async function request<T>(path: string, body?: object): Promise<T> {
       : { cache: 'no-store' }
   );
   const data = await res.json().catch(() => null);
-  if (!res.ok || !data) throw new Error(data?.error || 'Request failed. Please retry.');
+  if (!res.ok || !data) throw new RequestError(data?.error || 'Request failed. Please retry.', res.status);
   return data;
 }
 export const readMock = (id: string) => request<Mock>('/api/mocks?id=' + encodeURIComponent(id));

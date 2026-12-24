@@ -9,7 +9,7 @@ import { ListeningPlayer } from '@/components/ListeningPlayer';
 import { answerToText } from '@/lib/richText';
 import { findMissingAnswers, missingAnswerMessage } from '@/lib/lowEffort';
 import type { Mock, Paper } from '@/lib/mocks/model';
-import { message, readMock, request, send } from './client';
+import { message, readMock, request, RequestError, send } from './client';
 
 export function Sitting({
   initial,
@@ -67,7 +67,14 @@ export function Sitting({
       finish(mock);
     } catch (e) {
       setError(message(e));
-      setStatus('Submission incomplete');
+      // An answer that doesn't answer its question: the paper is still live, so back to writing.
+      if (e instanceof RequestError && e.status === 422 && current.current.runs[paper.id].state === 'live') {
+        sealed.current = false;
+        setEnding(false);
+        setStatus('Not submitted');
+      } else {
+        setStatus('Submission incomplete');
+      }
       busy.current = false;
     }
   }, [paper.id, run.id, finish]);

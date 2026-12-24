@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { answerToEditorHtml, insertSnippet, LATEX_SNIPPETS } from './answerEditor';
+import { answerToEditorHtml, insertSnippet, LATEX_SNIPPETS, pastedCharacter } from './answerEditor';
 import { answerToText } from './richText';
 
 const snippet = (id: string) => LATEX_SNIPPETS.find((s) => s.id === id)!;
@@ -74,5 +74,12 @@ describe('answerToText (what the marker reads)', () => {
     expect(answerToText('B')).toBe('B');
     expect(answerToText('{"points":[[1,2]]}')).toBe('{"points":[[1,2]]}');
     expect(answerToText('x < 3 and y > 2')).toBe('x < 3 and y > 2');
+  });
+});
+
+describe('pastedCharacter', () => {
+  it('allows one character and nothing longer', () => {
+    for (const one of ['é', ' π\n', '→', 'e\u0301', '𝑥']) expect(pastedCharacter(one)).not.toBeNull();
+    for (const refused of ['', '  ', 'ab', 'a b', 'Water moves']) expect(pastedCharacter(refused)).toBeNull();
   });
 });
