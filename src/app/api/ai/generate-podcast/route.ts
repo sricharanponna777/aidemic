@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase-server';
 import { getSessionUser } from '@/lib/sessionUser';
 import { buildAIHeaders, getAIConfig, getMissingHostedKeyError, getTTSConfig } from '@/lib/ai/config';
+import { mapWithConcurrency, pcmToWav, synthesizeSpeech } from '@/lib/ai/tts';
 import { buildCourseSection, promptSection } from '@/lib/ai/courseContext';
 import { getMajorTopicsForQualification, getQualificationTopicError } from '@/lib/ai/majorTopics';
 import { checkAiRateLimit } from '@/lib/ai/rateLimit';
@@ -179,20 +180,6 @@ export async function POST(request: Request) {
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 
-/** Runs `fn` over `items` with at most `limit` calls in flight, keeping the input order. */
-async function mapWithConcurrency<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
-  const results = new Array<R>(items.length);
-  let next = 0;
-  const worker = async () => {
-    while (next < items.length) {
-      const index = next++;
-      results[index] = await fn(items[index]);
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
-  return results;
-}
-
 async function generateScript(
   topic: string | undefined,
   subtopic: string | undefined,
@@ -307,53 +294,4 @@ function parseDialogueTurns(script: string): DialogueTurn[] {
       return { speaker: speaker as DialogueTurn['speaker'], text: text.trim() };
     })
     .filter((turn): turn is DialogueTurn => !!turn && turn.text.length > 0);
-}
-
-async function synthesizeSpeech(text: string, ttsConfig: ReturnType<typeof getTTSConfig>, voice: string): Promise<Buffer> {
-  const response = await fetch(`${ttsConfig.baseUrl}/audio/speech`, {
-    method: 'POST',
-    headers: buildAIHeaders(ttsConfig),
-    body: JSON.stringify({
-      model: ttsConfig.model,
-      input: text,
-      voice,
-      response_format: 'pcm',
-    }),
-  });
-
-  if (!response.ok) {
-    const err = await response.json().catch(() => ({}));
-    throw new Error((err as { error?: { message?: string } }).error?.message ?? `TTS provider error ${response.status}`);
-  }
-
-  const arrayBuffer = await response.arrayBuffer();
-  return Buffer.from(arrayBuffer);
-}
-
-// Gemini TTS returns raw headerless PCM (16-bit signed, mono, 24kHz), which
-// browsers can't play directly -- wrap it in a WAV header so <audio> can.
-const PCM_SAMPLE_RATE = 24000;
-const PCM_CHANNELS = 1;
-const PCM_BIT_DEPTH = 16;
-
-function pcmToWav(pcmData: Buffer): Buffer {
-  const blockAlign = PCM_CHANNELS * (PCM_BIT_DEPTH / 8);
-  const byteRate = PCM_SAMPLE_RATE * blockAlign;
-  const header = Buffer.alloc(44);
-
-  header.write('RIFF', 0, 'ascii');
-  header.writeUInt32LE(36 + pcmData.length, 4);
-  header.write('WAVE', 8, 'ascii');
-  header.write('fmt ', 12, 'ascii');
-  header.writeUInt32LE(16, 16);
-  header.writeUInt16LE(1, 20);
-  header.writeUInt16LE(PCM_CHANNELS, 22);
-  header.writeUInt32LE(PCM_SAMPLE_RATE, 24);
-  header.writeUInt32LE(byteRate, 28);
-  header.writeUInt16LE(blockAlign, 32);
-  header.writeUInt16LE(PCM_BIT_DEPTH, 34);
-  header.write('data', 36, 'ascii');
-  header.writeUInt32LE(pcmData.length, 40);
-
-  return Buffer.concat([header, pcmData]);
 }

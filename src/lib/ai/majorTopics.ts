@@ -10,6 +10,7 @@ import {
 import { isUkQualification } from '@/lib/ai/qualifications';
 import { ALL_BOARD_TOPICS } from '@/lib/curriculum/boardTopics';
 import { ADDED_TOPICS } from '@/lib/curriculum/addedTopics';
+import { LANGUAGE_TOPICS } from '@/lib/curriculum/languages';
 
 const unique = (values: string[]) => Array.from(new Set(values.filter(Boolean)));
 
@@ -469,7 +470,7 @@ export const getMajorTopicsForSubject = (
   const optionTopics = [...rawOptionTopics, ...(specName ? ADDED_TOPICS[specName] ?? [] : [])];
   // A board's own list replaces the subject's AQA-shaped base list rather than joining it:
   // the topics table holds exactly these for the course, so validation must agree with it.
-  const boardTopics = specName ? ALL_BOARD_TOPICS[specName] : undefined;
+  const boardTopics = specName ? ALL_BOARD_TOPICS[specName] ?? LANGUAGE_TOPICS[specName] : undefined;
   if (boardTopics) return unique([...boardTopics, ...optionTopics]);
 
   return unique([...specTopics, ...optionTopics, ...baseTopics]);

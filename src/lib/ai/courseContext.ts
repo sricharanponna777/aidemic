@@ -1,4 +1,5 @@
 import { getExamBoardLabel, getExamTypeLabel, getSpecTier, qualificationById } from './qualifications';
+import { languageOf } from '@/lib/curriculum/languages';
 
 /**
  * The "which course is this for" section every content and marking prompt
@@ -111,6 +112,36 @@ export const buildCourseContext = (input: CourseContextInput) => {
 
 const RULE = '==================================================';
 
+/**
+ * A modern foreign language course tests the language itself, which no other rule here says:
+ * left alone, a model asked for "AQA GCSE French: Healthy living" writes English questions
+ * about healthy living. GCSE papers set their rubrics and comprehension questions in English
+ * and A-Level papers in the language, so the rules say which.
+ */
+export const languageRules = (subject: string | null | undefined, examType: string | null | undefined, mode: CourseMode): string[] => {
+  const language = languageOf(subject?.trim().toLowerCase());
+  if (!language) return [];
+  const rubric =
+    examType === 'gcse'
+      ? `GCSE papers set every instruction and comprehension question in English, answered in English; writing tasks and translations into ${language} are answered in ${language}.`
+      : examType === 'a-level'
+        ? `A-Level papers set their questions in ${language}, answered in ${language}, except a translation into English.`
+        : `Set instructions and questions in the language this course's papers use for them.`;
+  return mode === 'generate'
+    ? [
+        `This is a ${language} language course. Every question assesses ${language} itself: understanding ${language} texts, translating to or from ${language}, grammar, or writing in ${language}, on the course's themes. Never test a theme as English subject knowledge ("Explain the benefits of exercise").`,
+        rubric,
+        `A comprehension or translation question prints the ${language} text it is on, inside the question. Write all ${language} correctly, with every accent and special character, in vocabulary and grammar at this course's level.`,
+        `Mark schemes list the accepted answers and their acceptable alternatives for comprehension, an accepted version for a translation, and for a writing task what earns marks for content, range of language and accuracy.`,
+      ]
+    : [
+        `This is a ${language} language course. ${rubric}`,
+        `A comprehension answer in English earns its marks for the right meaning: ignore the student's English spelling and grammar. An answer in ${language} where English was asked for, or in English where ${language} was asked for, earns nothing for that part.`,
+        `Answers written in ${language} (writing tasks, translations into ${language}, A-Level answers) are marked as this board marks them: communication and content first, then range and accuracy of ${language}. A missing or wrong accent is a minor error unless it changes the word or its grammar.`,
+        `A translation earns its marks for conveying each part of the original accurately; a valid alternative rendering is credited like the mark scheme's.`,
+      ];
+};
+
 /** One ruled, titled section of a system prompt. Empty lines are dropped so
  *  conditional rules can be passed as ''. */
 export const promptSection = (title: string, lines: string[]): string =>
@@ -156,5 +187,6 @@ export const buildCourseSection = (input: CourseContextInput, mode: CourseMode):
     ...scopeRules,
     '',
     ...tierRules(input.examType, tier, mode).map((rule) => `- ${rule}`),
+    ...languageRules(input.subject, input.examType, mode).map((rule) => `- ${rule}`),
   ].join('\n');
 };

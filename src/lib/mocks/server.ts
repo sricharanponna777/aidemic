@@ -11,6 +11,7 @@ import {
   getPoetryClusterPoems,
 } from '@/lib/ai/majorTopics';
 import { mapStudentSubjectRow, STUDENT_SUBJECT_SELECT, type StudentSubjectRow } from '@/lib/ai/studentSubjects';
+import { ACCENTS, isLanguageSubject } from '@/lib/curriculum/languages';
 import {
   AQA_ENGLISH_LANGUAGE_PAPERS,
   FIXED_TOTAL,
@@ -212,6 +213,11 @@ export function studentView(mock: StoredMock): Mock {
       source: visible ? r.source : '',
       answers: visible ? r.answers : [],
       report: r.state === 'marked' ? r.report : undefined,
+      ...(isLanguageSubject(r.course?.subject) ? { characters: ACCENTS[r.course.subject] } : {}),
+      // A recording's transcript holds its answers, so it is shown only once the paper is marked.
+      ...(r.state === 'marked' && r.questions.some((q) => q.transcript)
+        ? { transcripts: r.questions.map((q) => q.transcript ?? '') }
+        : {}),
     };
   }
   const { id, version, title, student_subject_id, papers } = mock;

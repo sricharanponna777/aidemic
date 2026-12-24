@@ -95,6 +95,10 @@ export type RunView = {
   answers: string[];
   source: string;
   report?: Report;
+  /** A language course's accented letters, offered beside the answer box. */
+  characters?: string[];
+  /** What each listening question's recording said ('' for any other question), once the paper is marked. */
+  transcripts?: string[];
 };
 export type Mock = Draft & { id: string; version: number; runs: Record<string, RunView>; now: number };
 export type Summary = Pick<Mock, 'id' | 'title' | 'version' | 'student_subject_id' | 'kind'> & {

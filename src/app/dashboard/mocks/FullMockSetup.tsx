@@ -66,6 +66,12 @@ export function FullMockSetup({
               Topics, marks and timing follow the exam board&apos;s papers and cannot be changed.
             </p>
             {official && <p>Each paper is dated with the real exam, from the boards&apos; {EXAM_SERIES} timetable.</p>}
+            {template.notSat?.map((paper) => (
+              <p key={paper.name}>
+                {paper.name}, {paper.title}, is not sat here: your teacher examines it in school. Listening papers play
+                their recordings on screen.
+              </p>
+            ))}
             {open.length > 0 && (
               <p>
                 Choose the options you study. They are fixed once the mock is created. If one of yours is not

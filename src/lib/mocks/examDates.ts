@@ -17,6 +17,10 @@
  * (`timetabledPapers`), and a Final Mock takes them instead of asking (`officialDates`).
  * Replace the table for the next series once its timetables are out: until then those
  * students type their own dates, as before.
+ *
+ * A language's GCSE papers carry their real paper number as a fourth element, because its
+ * Speaking paper (AQA's Paper 2, Edexcel's Paper 1) is not in REAL_PAPERS: it is examined by the
+ * student's teacher in a window, with no date in the timetable, so it keeps the student's own.
  */
 import type { SubjectPaper } from '@/lib/examPapers';
 
@@ -24,7 +28,7 @@ export const EXAM_SERIES = 'June 2027';
 /** The series a student can say they sit a subject in: this table's, or the one after it. */
 export const SERIES_OPTIONS = [EXAM_SERIES, 'June ' + (Number(EXAM_SERIES.slice(-4)) + 1)];
 
-export const EXAM_DATES: Record<string, [code: string, date: string, session: 'am' | 'pm'][]> = {
+export const EXAM_DATES: Record<string, [code: string, date: string, session: 'am' | 'pm', paper?: number][]> = {
   'AQA GCSE Biology': [['8461/1H', '2027-05-11', 'am'], ['8461/2H', '2027-06-10', 'am']],
   'AQA GCSE Chemistry': [['8462/1H', '2027-05-17', 'am'], ['8462/2H', '2027-06-15', 'am']],
   'AQA GCSE Physics': [['8463/1H', '2027-05-25', 'am'], ['8463/2H', '2027-06-18', 'am']],
@@ -115,6 +119,18 @@ export const EXAM_DATES: Record<string, [code: string, date: string, session: 'a
   'OCR GCSE History B (Schools History Project)': [['J411/11-19', '2027-05-28', 'am'], ['J411/21', '2027-05-20', 'am'], ['J411/31-39', '2027-06-09', 'pm']],
   'OCR A-Level History': [['Y101-Y113', '2027-05-26', 'am'], ['Y201-Y224', '2027-06-14', 'am'], ['Y301-Y321', '2027-05-19', 'pm']],
   'OCR A-Level English Literature': [['H472/01', '2027-05-13', 'am'], ['H472/02', '2027-05-20', 'am']],
+  'AQA GCSE French': [['8652/LH', '2027-05-26', 'am', 1], ['8652/RH', '2027-05-26', 'am', 3], ['8652/WH', '2027-06-08', 'pm', 4]],
+  'AQA GCSE German': [['8662/LH', '2027-05-10', 'pm', 1], ['8662/RH', '2027-05-10', 'pm', 3], ['8662/WH', '2027-05-18', 'pm', 4]],
+  'AQA GCSE Spanish': [['8692/LH', '2027-06-09', 'am', 1], ['8692/RH', '2027-06-09', 'am', 3], ['8692/WH', '2027-06-16', 'pm', 4]],
+  'Edexcel GCSE French': [['1FR1 2H', '2027-05-26', 'am', 2], ['1FR1 3H', '2027-06-08', 'pm', 3], ['1FR1 4H', '2027-06-14', 'pm', 4]],
+  'Edexcel GCSE German': [['1GN1 2H', '2027-05-10', 'pm', 2], ['1GN1 3H', '2027-05-18', 'pm', 3], ['1GN1 4H', '2027-05-20', 'pm', 4]],
+  'Edexcel GCSE Spanish': [['1SP1 2H', '2027-06-09', 'am', 2], ['1SP1 3H', '2027-06-16', 'pm', 3], ['1SP1 4H', '2027-06-17', 'pm', 4]],
+  'AQA A-Level French': [['7652/1', '2027-06-07', 'am'], ['7652/2', '2027-06-15', 'am']],
+  'AQA A-Level German': [['7662/1', '2027-05-19', 'am'], ['7662/2', '2027-05-26', 'am']],
+  'AQA A-Level Spanish': [['7692/1', '2027-05-27', 'am'], ['7692/2', '2027-06-08', 'pm']],
+  'Edexcel A-Level French': [['9FR0 01', '2027-06-07', 'am'], ['9FR0 02', '2027-06-15', 'am']],
+  'Edexcel A-Level German': [['9GN0 01', '2027-05-19', 'am'], ['9GN0 02', '2027-05-26', 'am']],
+  'Edexcel A-Level Spanish': [['9SP0 01', '2027-05-27', 'am'], ['9SP0 02', '2027-06-08', 'pm']],
 };
 
 /** A subject's papers by paper number, with their real dates and sessions, when the student
@@ -122,8 +138,8 @@ export const EXAM_DATES: Record<string, [code: string, date: string, session: 'a
 export function timetabledPapers(specName: string, sitting: string | null | undefined): SubjectPaper[] | null {
   const papers = EXAM_DATES[specName];
   if (!papers || sitting !== EXAM_SERIES) return null;
-  return papers.map(([, date, session], i) => ({
-    paperNumber: i + 1,
+  return papers.map(([, date, session, paper], i) => ({
+    paperNumber: paper ?? i + 1,
     examDate: date,
     session: session === 'am' ? 'morning' : 'afternoon',
   }));

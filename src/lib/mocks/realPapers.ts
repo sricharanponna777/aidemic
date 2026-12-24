@@ -1,6 +1,7 @@
 import { getSavedSpecName, specifications, type UserSubject } from '@/lib/ai/subjectConfig';
 import { ALL_BOARD_TOPICS } from '@/lib/curriculum/boardTopics';
 import { ADDED_TOPICS } from '@/lib/curriculum/addedTopics';
+import { LANGUAGE_FOUNDATION_PAPERS, LANGUAGE_NOT_SAT, LANGUAGE_PAPERS } from './languagePapers';
 
 /**
  * The real exam papers of each UK course, for full mocks: every paper, with its marks,
@@ -47,6 +48,20 @@ export type RealGiven =
  */
 export type RealTask = { ask: string; choice?: number };
 
+/**
+ * A language paper's listening section: each question is answered from its own recording,
+ * written with the question and read aloud by text to speech (listening.ts). `plays` caps how
+ * often the student may play it in a sitting (twice at AQA GCSE, three times at Edexcel);
+ * without it they control it themselves, as at A-Level. A dictation is one question: its
+ * sentences in the recording, each read in full, then in short sections (`chunked`, AQA) or
+ * three times (Edexcel), for the student to write down; `gaps` of them are printed with one
+ * word missing (Edexcel), the rest written out whole.
+ */
+export type RealListen = {
+  plays?: number;
+  dictation?: { sentences: number; minWords?: number; gaps?: number; chunked?: boolean };
+};
+
 export type RealBlock = {
   label?: string;
   marks: number;
@@ -60,6 +75,10 @@ export type RealBlock = {
   tasks?: RealTask[];
   /** English papers: this block is set on the texts of the block before it (AQA English Language's writing task, on its sources' theme), so it is written after that one. */
   follows?: boolean;
+  /** How the block's questions are set, for the generator: a language paper's translation, a writing task's length. */
+  note?: string;
+  /** A language paper's listening section, written with its recordings. */
+  listen?: RealListen;
 };
 
 /** A block's option sets, however many it has. */
@@ -1355,7 +1374,16 @@ export const REAL_PAPERS: Record<string, RealPaper[]> = {
   ],
   ...edexcelPapers(),
   ...ocrPapers(),
+  ...LANGUAGE_PAPERS,
 };
+
+/** A tiered course whose Foundation papers differ from its Higher ones in more than their name. */
+const FOUNDATION_PAPERS: Record<string, RealPaper[]> = LANGUAGE_FOUNDATION_PAPERS;
+
+/** Papers of a course that a mock cannot sit (a language's Speaking), counted in its `papers`. */
+export const NOT_SAT: Record<string, { name: string; title: string }[]> = Object.fromEntries(
+  Object.entries(LANGUAGE_NOT_SAT).map(([spec, paper]) => [spec, [paper]])
+);
 
 // ------------------------------------------------- Edexcel and OCR, re-seeded courses
 // Topic names come from src/lib/curriculum/boardTopics.ts, by the board's own topic number.
@@ -2548,7 +2576,7 @@ export type FullMockStatus = { available: true; papers: RealPaper[] } | { availa
 export function fullMockStatus(course: UserSubject | null): FullMockStatus | null {
   const name = getSavedSpecName(course);
   if (!name) return null;
-  const papers = REAL_PAPERS[name];
+  const papers = (course?.spec_tier === 'Foundation' && FOUNDATION_PAPERS[name]) || REAL_PAPERS[name];
   if (papers) return { available: true, papers };
   if (PENDING[name]) return { available: false, reason: PENDING[name] };
   return null;

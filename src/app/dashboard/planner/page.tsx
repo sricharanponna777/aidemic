@@ -129,8 +129,15 @@ export default function PlannerPage() {
     const infos: SubjectInfo[] = ((subjectRows ?? []) as unknown as SubjectRow[]).map((row) => {
       const mapped = mapStudentSubjectRow(row);
       const spine = (spineBySubject.get(mapped.subject) ?? []).slice(0, MAX_WEAK_TOPICS);
-      // A subject sat in the exam-date table's series counts down to its real papers.
-      const papers = timetabledPapers(getSavedSpecName(mapped), row.exam_series) ?? papersBySubject.get(row.id) ?? [];
+      // A subject sat in the exam-date table's series counts down to its real papers. A paper
+      // the timetable gives no date (a language's Speaking, set by the school) keeps the student's.
+      const own = papersBySubject.get(row.id) ?? [];
+      const timetabled = timetabledPapers(getSavedSpecName(mapped), row.exam_series);
+      const papers = timetabled
+        ? [...timetabled, ...own.filter((p) => !timetabled.some((t) => t.paperNumber === p.paperNumber))].sort(
+            (a, b) => a.paperNumber - b.paperNumber
+          )
+        : own;
 
       // The spine gives real curriculum subtopics with a measured retrievability;
       // weakness_tags gives LLM-authored strings and no measurement. Prefer the

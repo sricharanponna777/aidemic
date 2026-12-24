@@ -31,6 +31,9 @@ export function toStudentSafePaperQuestion(question: PaperQuestion): StudentSafe
     options: question.questionType === 'mcq' && Array.isArray(question.options) ? [...question.options] : [],
     sourceTitle: question.sourceTitle ?? '',
     sourceUrl: question.sourceUrl ?? '',
+    // Only that a recording exists and how often it may be played: its transcript and storage
+    // path stay server-side, and the audio route serves it by question number.
+    ...(question.audio ? { listening: { plays: Number.isInteger(question.plays) ? question.plays! : null } } : {}),
   };
 }
 

@@ -17,6 +17,8 @@ import {
 } from 'lucide-react';
 import { MarkdownContent } from '@/components/MarkdownContent';
 import { MathAnswerEditor } from '@/components/MathAnswerEditor';
+import { ListeningPlayer } from '@/components/ListeningPlayer';
+import { ACCENTS, isLanguageSubject } from '@/lib/curriculum/languages';
 import { buttonStyles } from '@/components/ui/button';
 import { PageHero } from '@/components/ui/feedback';
 import { fieldStyles } from '@/components/ui/field';
@@ -444,6 +446,20 @@ export function PrintedPaper() {
               <div className="flex items-start justify-between gap-4">
                 <div className="min-w-0 flex-1">
                   <QuestionNumber number={index + 1} />
+                  {question.listening ? (
+                    <>
+                      {/* The sheet carries no audio: it says where to hear the recording. */}
+                      <p className="mt-1.5 text-caption font-semibold text-content-muted">
+                        Listening: play this question&apos;s recording on the paper&apos;s page
+                        {question.listening.plays ? `, ${question.listening.plays === 1 ? 'once' : question.listening.plays + ' times'} at most` : ''}.
+                      </p>
+                      <ListeningPlayer
+                        src={`/api/mocks/audio?sheet=${paperId}&q=${index}`}
+                        plays={question.listening.plays}
+                        countKey={`aidemic-listen-sheet:${paperId}:${index}`}
+                      />
+                    </>
+                  ) : null}
                   <MarkdownContent className="mt-1.5 text-content" content={question.question} />
                 </div>
                 <span className="shrink-0 text-caption font-semibold text-content-muted">
@@ -587,6 +603,7 @@ export function PrintedPaper() {
                       onChange={(value) => updateTranscript(entry.questionIndex, value)}
                       placeholder="Nothing was read for this question"
                       warning={uncertain}
+                      characters={isLanguageSubject(paper.subject) ? ACCENTS[paper.subject] : undefined}
                     />
                   )}
                 </li>

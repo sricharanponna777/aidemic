@@ -63,6 +63,15 @@ describe('isLowEffortAnswer', () => {
     'flask',
     'glass',
     'Testing',
+    // Language courses: accented vowels and German consonant clusters are real words.
+    'brûlé',
+    'tschüss',
+    'deutschsprachig',
+    'été',
+    "j'ai mangé une pizza",
+    'ich heiße Max',
+    '¿dónde está?',
+    'me llamo Ana',
   ])('accepts %j', (answer) => {
     expect(isLowEffortAnswer(answer)).toBe(false);
   });

@@ -20,6 +20,7 @@ import {
 import { GenerationProgressPanel } from '@/components/ai/GenerationProgressPanel';
 import { MarkdownContent } from '@/components/MarkdownContent';
 import { MathAnswerEditor } from '@/components/MathAnswerEditor';
+import { ACCENTS, isLanguageSubject } from '@/lib/curriculum/languages';
 import { PlotAnswerInput } from '@/components/plot/PlotAnswerInput';
 import { DiagramAnswerInput } from '@/components/diagram/DiagramAnswerInput';
 import { SearchSelect } from '@/components/SearchSelect';
@@ -435,6 +436,7 @@ export default function AIQuestionsPage() {
 
   const effectiveSubjectId = selectedSubjectId || userSubjects[0]?.id || '';
   const selectedSubject = userSubjects.find((subject) => subject.id === effectiveSubjectId) ?? null;
+  const accents = selectedSubject && isLanguageSubject(selectedSubject.subject) ? ACCENTS[selectedSubject.subject] : undefined;
   const creationOptions = getCreationOptionChoices(selectedSubject);
   const creationOptionLabel = getCreationOptionLabel(selectedSubject);
   const poetryPoems = getPoetryClusterPoems(form.specOption);
@@ -1533,6 +1535,7 @@ export default function AIQuestionsPage() {
                     value={answers[index] || ''}
                     onChange={(value) => updateAnswer(index, value)}
                     rows={question.marks >= 9 ? 9 : question.marks >= 6 ? 7 : 5}
+                    characters={accents}
                   />
                 )}
               </article>

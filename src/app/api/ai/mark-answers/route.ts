@@ -45,6 +45,7 @@ import {
 import { markPlotAnswer } from '@/lib/plotMarking';
 import { markDiagramAnswer } from '@/lib/diagramMarking';
 import type { DiagramSpec, DiagramTemplateSelection, PaperQuestion, PaperTranscriptEntry, PlotSpec } from '@/types';
+import { isLanguageSubject } from '@/lib/curriculum/languages';
 
 type MarkingQuestion = {
   questionType: 'open' | 'mcq' | 'plot' | 'diagram';
@@ -63,6 +64,8 @@ type MarkingQuestion = {
   plotSpec: PlotSpec | null;
   diagramSpec: DiagramSpec | null;
   diagramTemplate: DiagramTemplateSelection | null;
+  /** A listening question's recording, word for word: what the student heard. Server-authored. */
+  transcript?: string;
 };
 
 type MarkedAnswer = {
@@ -131,7 +134,8 @@ const DETERMINISTIC_QUESTION_TYPES = new Set(['mcq', 'plot', 'diagram']);
 
 // A mock paper's limit, the largest set anything here marks.
 const MAX_QUESTIONS = MOCK_MAX_QUESTIONS;
-const MAX_MARK_VALUE = 40;
+// An Edexcel A-Level language essay carries 50 (src/lib/mocks/languagePapers.ts).
+const MAX_MARK_VALUE = 50;
 // Long enough for an English essay of about 2,000 words.
 const MAX_ANSWER_CHARS = 12000;
 // Every text of an English paper: its extracts, poems and unseen sources together.
@@ -300,7 +304,10 @@ const normalizeQuestion = (value: unknown, subject: string): MarkingQuestion | n
           : questionType,
     // The generator allows this much question text; cutting it shorter hid part of the
     // question from the marker.
-    question: txt(normalizeMathNotation(safe(question.question || ''), subject), subject === 'english language' ? 9000 : 2600),
+    question: txt(
+      normalizeMathNotation(safe(question.question || ''), subject),
+      subject === 'english language' ? 9000 : isLanguageSubject(subject) ? 4000 : 2600
+    ),
     marks,
     commandWord: txt(safe(question.commandWord || ''), 80),
     isCalculation: Boolean(question.isCalculation),
@@ -315,6 +322,9 @@ const normalizeQuestion = (value: unknown, subject: string): MarkingQuestion | n
     plotSpec,
     diagramSpec,
     diagramTemplate: diagramTemplateSelection && diagramTemplateSelection.templateId && diagramSpec ? diagramTemplateSelection : null,
+    ...(typeof question.transcript === 'string' && question.transcript.trim()
+      ? { transcript: txt(safe(question.transcript), 6000) }
+      : {}),
   };
 
   // The same rules publishing (verifyQuestions) and printing (coercePaperQuestions) apply:
@@ -662,6 +672,9 @@ const aiMarkAnswers = async (
   const config = getAIConfig();
 
   const serverMarkedNotes = [
+    payload.questions.some((question) => question.transcript)
+      ? '- A question with a recordingTranscript was answered from a recording the student heard and never saw: the transcript is exactly what was said. Mark a comprehension answer against what the recording says. Mark a dictation (the student writes down what they heard) word by word against the transcript: credit each word whose spelling is right, or recognisably the word heard as the mark scheme allows, and never credit a word that is not in the recording.'
+      : '',
     payload.questions.some((question) => question.questionType === 'mcq')
       ? '- Some questions were multiple-choice, marked automatically by the server against the stored correct option (excluded from the attempt below); do not attempt to grade them, but you may reference them in summary/weaknessAnalysis/gradeBoostAdvice.'
       : '',
@@ -731,6 +744,7 @@ const aiMarkAnswers = async (
       skillsAssessed: question.skillsAssessed,
       markScheme: question.markScheme,
       modelAnswer: question.modelAnswer,
+      ...(question.transcript ? { recordingTranscript: question.transcript } : {}),
       studentAnswer: payload.answers[index] || '',
     }))
     // MCQ, plot and diagram are all marked deterministically by

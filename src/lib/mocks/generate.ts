@@ -9,6 +9,8 @@ import { allocate, type Topic, type Paper, fixedMarkScheme, validMarks } from '.
 import { MockError, type Run } from './server';
 import { planFullPaper, type FullPaperView, type Slot } from './full';
 import { englishPaperFor, generateEnglishPaper } from './english';
+import { writeListening } from './listening';
+import type { RealListen } from './realPapers';
 import { isNearRepeat } from '@/lib/ai/parts';
 import type { StageTimer } from '@/lib/ai/timing';
 import type { PaperQuestion } from '@/types';
@@ -91,6 +93,31 @@ async function inTurns<T, R>(items: T[], limit: number, run: (item: T) => Promis
 }
 
 const sameQuestion = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase() || isNearRepeat(a, b);
+
+/** Consecutive slots of one block format, and the paper index of the first. */
+export type Segment = { note?: string; listen?: RealListen; slots: Slot[]; first: number };
+
+/**
+ * A paper's slots in runs that share a block's format (a language paper's translation, its
+ * writing task, its listening section), so each is written with its own instructions. A
+ * paper whose blocks carry no format, which is every paper but a language's, is one run, and
+ * is batched exactly as before. A dictation is always a run of its own.
+ */
+export function segmentSlots(slots: Slot[]): Segment[] {
+  const out: Segment[] = [];
+  slots.forEach((slot, i) => {
+    const last = out.at(-1);
+    if (
+      last &&
+      last.note === slot.note &&
+      JSON.stringify(last.listen) === JSON.stringify(slot.listen) &&
+      !slot.listen?.dictation
+    )
+      last.slots.push(slot);
+    else out.push({ note: slot.note, listen: slot.listen, slots: [slot], first: i });
+  });
+  return out;
+}
 
 type BatchContext = {
   supabase: SupabaseClient;
@@ -176,31 +203,46 @@ export async function generateMock(
   if (!(await checkAiRateLimit(supabase, 'generateQuestions')).allowed)
     throw new MockError('Daily generation limit reached. Try again tomorrow.', 429);
   const timer = createStageTimer('generate-mock');
+  // Known before writing: a listening section names its recordings' files by it.
+  const runId = crypto.randomUUID();
   let questions: Run['questions'];
   let source = '';
   if (english) {
     ({ questions, source } = await generateEnglishPaper(supabase, userId, course, topics, paper, english, timer));
   } else {
-    const ctx: BatchContext = { supabase, userId, course, paper, note: full?.note, timer };
-    const batches = Array.from({ length: Math.ceil(slots.length / BATCH_SIZE) }, (_, i) =>
-      slots.slice(i * BATCH_SIZE, (i + 1) * BATCH_SIZE)
+    const noteOf = (segment: Segment) => [full?.note, segment.note].filter(Boolean).join(' ') || undefined;
+    const jobs = segmentSlots(slots).flatMap((segment) => {
+      const ctx: BatchContext = { supabase, userId, course, paper, note: noteOf(segment), timer };
+      if (segment.listen) return [{ ctx, segment, batch: segment.slots, listen: true }];
+      return Array.from({ length: Math.ceil(segment.slots.length / BATCH_SIZE) }, (_, i) => ({
+        ctx,
+        segment,
+        batch: segment.slots.slice(i * BATCH_SIZE, (i + 1) * BATCH_SIZE),
+        listen: false,
+      }));
+    });
+    const written = await inTurns(jobs, CONCURRENCY, (job) =>
+      job.listen
+        ? writeListening(userId, runId, course, job.batch, job.segment.first, job.ctx.note ?? '')
+        : writeBatch(job.ctx, job.batch, [])
     );
-    const written = await inTurns(batches, CONCURRENCY, (batch) => writeBatch(ctx, batch, []));
     // Batches written at once cannot see each other. One that repeats an earlier batch is
-    // written again, once, told every other question on the paper.
+    // written again, once, told every other question on the paper. A listening section is
+    // left as it is: rewriting it would mean recording it again.
     for (let b = 1; b < written.length; b++) {
+      if (jobs[b].listen) continue;
       const earlier = written.slice(0, b).flat().map((q) => q.question);
       if (written[b].some((q) => earlier.some((e) => sameQuestion(e, q.question))))
         written[b] = await writeBatch(
-          ctx,
-          batches[b],
+          jobs[b].ctx,
+          jobs[b].batch,
           written.filter((_, i) => i !== b).flat().map((q) => q.question)
         );
     }
     questions = written.flat();
   }
   return {
-    id: crypto.randomUUID(),
+    id: runId,
     attemptId: crypto.randomUUID(),
     course,
     state: 'ready',

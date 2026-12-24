@@ -222,6 +222,39 @@
           "papers": 2,
           "paperMarks": 96
         }
+      ],
+      "french": [
+        {
+          "name": "AQA GCSE French",
+          "tiers": [
+            "Foundation",
+            "Higher"
+          ],
+          "papers": 4,
+          "paperMarks": 50
+        }
+      ],
+      "german": [
+        {
+          "name": "AQA GCSE German",
+          "tiers": [
+            "Foundation",
+            "Higher"
+          ],
+          "papers": 4,
+          "paperMarks": 50
+        }
+      ],
+      "spanish": [
+        {
+          "name": "AQA GCSE Spanish",
+          "tiers": [
+            "Foundation",
+            "Higher"
+          ],
+          "papers": 4,
+          "paperMarks": 50
+        }
       ]
     },
     "a-level": {
@@ -551,6 +584,27 @@
           "papers": 2,
           "paperMarks": 75
         }
+      ],
+      "french": [
+        {
+          "name": "AQA A-Level French",
+          "papers": 3,
+          "paperMarks": 100
+        }
+      ],
+      "german": [
+        {
+          "name": "AQA A-Level German",
+          "papers": 3,
+          "paperMarks": 100
+        }
+      ],
+      "spanish": [
+        {
+          "name": "AQA A-Level Spanish",
+          "papers": 3,
+          "paperMarks": 100
+        }
       ]
     }
   },
@@ -779,6 +833,39 @@
           "papers": 2,
           "paperMarks": 80
         }
+      ],
+      "french": [
+        {
+          "name": "Edexcel GCSE French",
+          "tiers": [
+            "Foundation",
+            "Higher"
+          ],
+          "papers": 4,
+          "paperMarks": 50
+        }
+      ],
+      "german": [
+        {
+          "name": "Edexcel GCSE German",
+          "tiers": [
+            "Foundation",
+            "Higher"
+          ],
+          "papers": 4,
+          "paperMarks": 50
+        }
+      ],
+      "spanish": [
+        {
+          "name": "Edexcel GCSE Spanish",
+          "tiers": [
+            "Foundation",
+            "Higher"
+          ],
+          "papers": 4,
+          "paperMarks": 50
+        }
       ]
     },
     "a-level": {
@@ -953,6 +1040,27 @@
           ],
           "papers": 3,
           "paperMarks": 60
+        }
+      ],
+      "french": [
+        {
+          "name": "Edexcel A-Level French",
+          "papers": 3,
+          "paperMarks": 120
+        }
+      ],
+      "german": [
+        {
+          "name": "Edexcel A-Level German",
+          "papers": 3,
+          "paperMarks": 120
+        }
+      ],
+      "spanish": [
+        {
+          "name": "Edexcel A-Level Spanish",
+          "papers": 3,
+          "paperMarks": 120
         }
       ]
     }

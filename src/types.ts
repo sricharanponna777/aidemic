@@ -553,6 +553,13 @@ export interface PaperQuestion {
   skillsAssessed: string[];
   sourceTitle: string;
   sourceUrl: string;
+  /** A language mock's listening question: what its recording says, as the marker reads it.
+   *  The answer key of a listening question, so it never reaches a student before marking. */
+  transcript?: string;
+  /** That recording's path in the private `mock-audio` bucket. Server-only. */
+  audio?: string;
+  /** How many times the recording may be played in a sitting; absent for as often as the student likes. */
+  plays?: number;
 }
 
 export interface StudentSafePaperQuestion {
@@ -564,6 +571,8 @@ export interface StudentSafePaperQuestion {
   options: string[];
   sourceTitle: string;
   sourceUrl: string;
+  /** Present when the question is answered from a recording (/api/mocks/audio serves it). */
+  listening?: { plays: number | null };
 }
 
 export type PrintedPaperStatus = 'printed' | 'uploaded' | 'transcribed' | 'marked';

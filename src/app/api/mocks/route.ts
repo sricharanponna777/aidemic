@@ -13,6 +13,7 @@ import {
   updateMock,
 } from '@/lib/mocks/server';
 import { generateMock } from '@/lib/mocks/generate';
+import { removeRunAudio } from '@/lib/mocks/listening';
 import { buildFullPaper, buildFullPapers, resolveFullMock, sameFullPaper } from '@/lib/mocks/full';
 import { getSavedSpecName, type UserSubject } from '@/lib/ai/subjectConfig';
 import type { Topic } from '@/lib/mocks/model';
@@ -131,6 +132,8 @@ async function handle(request: Request) {
     const paper = mock.papers.find((p) => p.id === paperId);
     if (!paper) throw new MockError('Paper not found.', 404);
     const run = mock.runs[paper.id];
+    // A paper regenerated before anyone opened it leaves recordings nothing points at.
+    const replaced = action === 'generate' && run?.state === 'ready' ? run : undefined;
     if (action === 'generate' || action === 'start' || action === 'print') {
       const reason = outOfOrder(mock, paper.id);
       if (reason) throw new MockError(reason, 409);
@@ -168,6 +171,7 @@ async function handle(request: Request) {
       transition(run, paper, action, body.answers, action === 'start' ? Date.now() : receivedAt);
     }
     await updateMock(admin, user.id, mock);
+    if (replaced) await removeRunAudio(user.id, replaced);
     return Response.json(studentView(mock));
   } catch (error) {
     if (error instanceof MockError) return Response.json({ error: error.message }, { status: error.status });

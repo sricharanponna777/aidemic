@@ -37,11 +37,17 @@ const KEYBOARD_RUNS = [...KEYBOARD_ROWS, ...KEYBOARD_ROWS.map((row) => [...row].
 
 const isFiller = (word: string) => FILLER.has(word) || LAUGH_OR_HUM.test(word);
 
+// Accented vowels are vowels: "brûlé" and "tschüss" are French and German answers, not mash.
+const VOWELS = 'aeiouyàáâäæèéêëìíîïòóôöœùúûüýÿ';
+const CONSONANT_RUN = new RegExp(`[^${VOWELS}]{6}`);
+const HAS_VOWEL = new RegExp(`[${VOWELS}]`);
+
 /** A lowercase word that is keyboard mash: "aaaa", "sdkjfh", "qwerty", "hjkd". */
 const isMash = (word: string) =>
   /(.)\1\1/.test(word) ||
-  /[^aeiouy]{6}/.test(word) ||
-  (word.length >= 4 && !/[aeiouy]/.test(word)) ||
+  // German "sch" is one sound: "deutschsprachig" runs six consonants without it.
+  CONSONANT_RUN.test(word.replace(/sch/g, 's')) ||
+  (word.length >= 4 && !HAS_VOWEL.test(word)) ||
   (word.length >= 4 && KEYBOARD_RUNS.some((run) => run.includes(word)));
 
 export function isLowEffortAnswer(answer: string): boolean {

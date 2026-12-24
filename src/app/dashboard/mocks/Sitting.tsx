@@ -5,6 +5,7 @@ import { Chip, Meter, Workspace, WorkspaceBody, PanelHeading, Panel, QuestionNum
 import { PageHeader } from '@/components/ui/feedback';
 import { MathAnswerEditor } from '@/components/MathAnswerEditor';
 import { MarkdownContent } from '@/components/MarkdownContent';
+import { ListeningPlayer } from '@/components/ListeningPlayer';
 import { answerToText } from '@/lib/richText';
 import { findMissingAnswers, missingAnswerMessage } from '@/lib/lowEffort';
 import type { Mock, Paper } from '@/lib/mocks/model';
@@ -247,6 +248,14 @@ export function Sitting({
               </h2>
               <Chip>{question.marks} marks</Chip>
             </div>
+            {question.listening ? (
+              <ListeningPlayer
+                key={index}
+                src={`/api/mocks/audio?mock=${initial.id}&paper=${paper.id}&q=${index}`}
+                plays={question.listening.plays}
+                countKey={`aidemic-listen:${run.id}:${index}`}
+              />
+            ) : null}
             <MarkdownContent className="text-lg font-semibold" content={question.question} />
             {question.questionType === 'mcq' ? (
               question.options.map((option, i) => {
@@ -266,7 +275,7 @@ export function Sitting({
                 );
               })
             ) : (
-              <MathAnswerEditor key={index} value={answers[index]} onChange={update} rows={7} />
+              <MathAnswerEditor key={index} value={answers[index]} onChange={update} rows={7} characters={run.characters} />
             )}
           </div>
         </WorkspaceBody>
@@ -326,6 +335,12 @@ export function Results({ mock, paper, back }: { mock: Mock; paper: Paper; back:
                   {q.options.map((opt, i) => (
                     <MarkdownContent key={i} content={'ABCD'[i] + '. ' + opt} />
                   ))}
+                  {run.transcripts?.[a.questionIndex] ? (
+                    <details className="rounded-lg border border-subtle p-3">
+                      <summary className="cursor-pointer font-semibold">What the recording said</summary>
+                      <MarkdownContent className="mt-2" content={run.transcripts[a.questionIndex]} />
+                    </details>
+                  ) : null}
                   <PanelHeading>Your answer</PanelHeading>
                   <MarkdownContent content={answerToText(run.answers[a.questionIndex]) || 'Unanswered'} />
                   <PanelHeading>Feedback</PanelHeading>

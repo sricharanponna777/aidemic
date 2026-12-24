@@ -35,6 +35,7 @@ import {
   type SupportedSubject,
 } from '@/lib/ai/validation';
 import type { DiagramSpec, DiagramTemplateSelection, PlotSpec } from '@/types';
+import { isLanguageSubject } from '@/lib/curriculum/languages';
 
 type QuestionType = 'open' | 'mcq' | 'plot' | 'diagram';
 type CorrectOption = '' | 'A' | 'B' | 'C' | 'D';
@@ -99,7 +100,8 @@ type AIQuestionResult = {
 const MIN_QUESTIONS = 1;
 const MAX_QUESTIONS = 20;
 const MIN_MARK_VALUE = 1;
-const MAX_MARK_VALUE = 40;
+// An Edexcel A-Level language essay carries 50 (src/lib/mocks/languagePapers.ts).
+const MAX_MARK_VALUE = 50;
 /**
  * Output budget for one generation call. A plain question takes ~300 tokens; plot and
  * diagram specs and long mark schemes take more, and source material shares the budget.
@@ -587,7 +589,8 @@ const normalizeQuestion = (
 
   const normalized: ExamQuestion = {
     questionType,
-    question: txt(questionText, payload.subject === 'english language' ? 9000 : payload.ownFormat ? 4000 : 2600),
+    // A language question prints the text it is on, which can be 300 words of A-Level reading.
+    question: txt(questionText, payload.subject === 'english language' ? 9000 : payload.ownFormat || isLanguageSubject(payload.subject) ? 4000 : 2600),
     marks,
     commandWord: txt(safe(inferCommandWord(questionText, readString(record, ['commandWord', 'command_word', 'command']))), 80),
     isCalculation,

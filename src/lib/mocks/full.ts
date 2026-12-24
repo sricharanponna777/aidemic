@@ -1,6 +1,6 @@
 import { getSavedSpecName, type UserSubject } from '@/lib/ai/subjectConfig';
 import { leaves, linkTopics, MAX_QUESTIONS, spreadMarks, union, type Choice, type Paper, type Topic } from './model';
-import { choicesOf, fullMockStatus, realPaperName } from './realPapers';
+import { choicesOf, fullMockStatus, NOT_SAT, realPaperName, type RealListen } from './realPapers';
 import { EXAM_SERIES, officialDates } from './examDates';
 
 /**
@@ -20,6 +20,10 @@ export type FullBlockView = {
   topics: Choice[];
   chooses: FullChoiceView[];
   questions?: number[];
+  /** How the block's questions are set (a language paper's translation or writing task). */
+  note?: string;
+  /** A language listening section: its questions come with recordings. */
+  listen?: RealListen;
 };
 export type FullPaperView = {
   real: number;
@@ -32,8 +36,20 @@ export type FullPaperView = {
   /** The real exam's date (examDates.ts), while its series is still to come. */
   date?: string;
 };
-export type FullTemplate = { papers: FullPaperView[] };
-export type Slot = { id: string; topic: string; focus: string; marks: number };
+export type FullTemplate = {
+  papers: FullPaperView[];
+  /** Real papers a mock cannot sit, such as a language's Speaking, named for the setup to explain. */
+  notSat?: { name: string; title: string }[];
+};
+export type Slot = {
+  id: string;
+  topic: string;
+  focus: string;
+  marks: number;
+  /** A full paper's block format (FullBlockView), on every slot of the block. */
+  note?: string;
+  listen?: RealListen;
+};
 
 const key = (name: string) => name.trim().toLowerCase();
 
@@ -78,16 +94,20 @@ export function resolveFullMock(
         return { key, label, count, options: resolved };
       }),
       questions: block.questions,
+      ...(block.note ? { note: block.note } : {}),
+      ...(block.listen ? { listen: block.listen } : {}),
     })),
   }));
   if (missing.length)
     return { reason: "This course's syllabus is missing part of its real papers, so a full mock cannot be built.", missing };
   const later = course.exam_series && course.exam_series !== EXAM_SERIES;
   const dates = later ? null : officialDates(getSavedSpecName(course), today);
-  if (!dates) return { template: { papers } };
+  const notSat = NOT_SAT[getSavedSpecName(course) ?? ''];
+  const extra = notSat ? { notSat } : {};
+  if (!dates) return { template: { papers, ...extra } };
   // Stable, so papers sat on the same day keep their order.
   const dated = papers.map((paper, i) => ({ ...paper, date: dates[i] }));
-  return { template: { papers: dated.sort((a, b) => a.date.localeCompare(b.date)) } };
+  return { template: { papers: dated.sort((a, b) => a.date.localeCompare(b.date)), ...extra } };
 }
 
 /** A paper's name as the mock shows it: "Paper 1: Non-calculator". */
@@ -108,7 +128,9 @@ export function buildFullPaper(view: FullPaperView, topics: Topic[], raw: unknow
         !Array.isArray(picked) ||
         picked.length !== count ||
         new Set(picked).size !== count ||
-        picked.some((id) => !options.some((o) => o.id === id))
+        picked.some((id) => !options.some((o) => o.id === id)) ||
+        // One option cannot answer two of a paper's sections (a language's text and its "film or second text").
+        picked.some((id) => Object.values(chosen).some((ids) => ids.includes(id)))
       )
         return null;
       chosen[key] = picked as string[];
@@ -189,7 +211,8 @@ export function planFullPaper(
   const openMarks = open.reduce((sum, b) => sum + b.marks, 0);
   const budget = MAX_QUESTIONS - fixedCount;
   return blocks.flatMap(({ block, order }) => {
-    if (block.questions) return block.questions.map((m, i) => ({ ...order[i % order.length], marks: m }));
+    const format = { ...(block.note ? { note: block.note } : {}), ...(block.listen ? { listen: block.listen } : {}) };
+    if (block.questions) return block.questions.map((m, i) => ({ ...order[i % order.length], marks: m, ...format }));
     const marks = spreadMarks(
       block.marks,
       Math.min(

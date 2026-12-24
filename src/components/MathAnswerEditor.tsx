@@ -46,6 +46,8 @@ type MathAnswerEditorProps = {
   /** Amber border: the text needs checking (a transcription the reader was unsure of). */
   warning?: boolean;
   className?: string;
+  /** Letters to offer as buttons under the toolbar, such as a language course's accents. */
+  characters?: string[];
 };
 
 // Stored inside the answer's HTML, so these are literal colours rather than theme tokens, picked
@@ -110,6 +112,7 @@ function EditableAnswer({
   label = 'Your answer',
   warning = false,
   className = '',
+  characters = [],
 }: MathAnswerEditorProps) {
   const [menu, setMenu] = useState<Menu>(null);
   const [panel, setPanel] = useState<LatexPanel>({ open: false });
@@ -198,6 +201,15 @@ function EditableAnswer({
           latexOpen={panel.open}
           toggleLatex={() => setPanel(panel.open ? { open: false } : { open: true, latex: '', pos: null })}
         />
+        {characters.length ? (
+          <div role="toolbar" aria-label="Accented letters" className="flex flex-wrap items-center gap-0.5 border-b border-subtle p-1">
+            {characters.map((letter) => (
+              <ToolButton key={letter} title={'Insert ' + letter} onClick={() => editor?.chain().focus().insertContent(letter).run()}>
+                <span className="min-w-4 text-[15px] leading-none">{letter}</span>
+              </ToolButton>
+            ))}
+          </div>
+        ) : null}
         {panel.open && editor ? (
           <LatexPanel key={panel.pos ?? 'new'} editor={editor} panel={panel} close={() => setPanel({ open: false })} />
         ) : null}

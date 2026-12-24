@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { getSavedSpecEntry, getSavedSpecName, specifications, type UserSubject } from '@/lib/ai/subjectConfig';
 import { getMajorTopicsForSubject, isEnglishLiteratureSubject } from '@/lib/ai/majorTopics';
 import { AQA_ENGLISH_LANGUAGE_PAPERS, fixedMarkScheme, MAX_QUESTIONS } from './model';
-import { choicesOf, fullMockStatus, REAL_PAPERS } from './realPapers';
+import { choicesOf, fullMockStatus, NOT_SAT, REAL_PAPERS } from './realPapers';
 import { hasSetText } from '@/lib/setTexts';
 import { ANTHOLOGIES } from '@/lib/setTexts/anthologies';
 
@@ -33,6 +33,11 @@ const courses: UserSubject[] = Object.entries(specifications).flatMap(([board, b
     )
 );
 
+/** Every course again at its Foundation tier, where it has one: a language's Foundation papers are its own. */
+const foundation = courses.flatMap((course) =>
+  getSavedSpecEntry(course)?.tiers?.includes('Foundation') ? [{ ...course, spec_tier: 'Foundation' } as UserSubject] : []
+);
+
 /** The names a course's seeded syllabus has: what the topics seed (and mocks' courseTopics) were built from. */
 function seededNames(course: UserSubject) {
   if (fixedMarkScheme(course, []) !== null) return AQA_ENGLISH_LANGUAGE_PAPERS.map((t) => t.name);
@@ -49,12 +54,13 @@ describe('real papers', () => {
   });
 
   it('matches the registry and adds up', () => {
-    for (const course of courses) {
+    for (const course of [...courses, ...foundation]) {
       const status = fullMockStatus(course);
       if (!status?.available) continue;
       const name = course.spec_name ?? '';
       const entry = getSavedSpecEntry(course);
-      expect(status.papers.length, name).toBe(entry?.papers);
+      // A paper no mock can sit (a language's Speaking) still counts among the course's papers.
+      expect(status.papers.length + (NOT_SAT[name]?.length ?? 0), name).toBe(entry?.papers);
       expect(Math.max(...status.papers.map((p) => p.marks)), name).toBe(entry?.paperMarks);
       const keys = new Set<string>();
       for (const paper of status.papers) {
@@ -69,8 +75,8 @@ describe('real papers', () => {
           expect(block.topics?.length || choicesOf(block).length, label).toBeTruthy();
           if (block.questions) {
             expect(block.questions.reduce((a, b) => a + b, 0), label).toBe(block.marks);
-            // The generator's MAX_MARK_VALUE.
-            for (const marks of block.questions) expect(marks, label).toBeLessThanOrEqual(40);
+            // The generator's and the marker's MAX_MARK_VALUE.
+            for (const marks of block.questions) expect(marks, label).toBeLessThanOrEqual(50);
           }
           for (const choice of choicesOf(block)) {
             expect(keys.has(choice.key), label + ' ' + choice.key).toBe(false);
@@ -84,7 +90,7 @@ describe('real papers', () => {
   });
 
   it('names only topics the seeded syllabus has', () => {
-    for (const course of courses) {
+    for (const course of [...courses, ...foundation]) {
       const status = fullMockStatus(course);
       if (!status?.available) continue;
       const seeded = new Set(seededNames(course));

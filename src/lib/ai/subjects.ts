@@ -23,6 +23,10 @@ export const SUPPORTED_SUBJECTS = [
   'psychology',
   'business',
   'computer science',
+  // Modern foreign languages. French and Spanish are also India's (ICSE, IB); German is UK only.
+  'french',
+  'spanish',
+  'german',
   // Indian qualifications (CBSE / CISCE) and IB
   'science',
   'social science',
@@ -40,8 +44,6 @@ export const SUPPORTED_SUBJECTS = [
   'visual arts',
   'hindi',
   'sanskrit',
-  'french',
-  'spanish',
   // Entrance-exam papers that are not school subjects. BITSAT and the private university
   // tests bolt an English and reasoning section onto PCM; CLAT, NDA and IPMAT are built
   // almost entirely out of these.
@@ -92,6 +94,7 @@ export const SUBJECT_LABELS: Record<SupportedSubject, string> = {
   sanskrit: 'Sanskrit',
   french: 'French',
   spanish: 'Spanish',
+  german: 'German',
   'english proficiency': 'English Proficiency',
   'logical reasoning': 'Logical Reasoning',
   aptitude: 'Aptitude',
