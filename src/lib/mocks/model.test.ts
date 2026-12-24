@@ -152,13 +152,11 @@ describe('custom syllabuses', () => {
       { selected: ['foreign'] },
       { selected: ['field'] },
       { name: ' ' },
-      { date: '2027-02-30' },
     ])
       expect(parsePapers([{ ...two, ...patch }], topics)).toBeNull();
   });
-  it('keeps a paper\'s date and leaves an undated paper without one', () => {
-    expect(parsePapers([{ ...two, date: '2027-01-15' }], topics)?.[0].date).toBe('2027-01-15');
-    expect(parsePapers([{ ...two, date: '' }], topics)?.[0]).not.toHaveProperty('date');
+  it('gives a custom paper no date, even when one is sent', () => {
+    expect(parsePapers([{ ...two, date: '2027-01-15' }], topics)?.[0]).not.toHaveProperty('date');
   });
   it('creates a mock only from papers that can be generated, since it cannot be edited later', () => {
     expect(sittable(topics, two, course)).toBe(true);

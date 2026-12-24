@@ -10,21 +10,19 @@ import { fullMockStatus } from '@/lib/mocks/realPapers';
 
 /** A school's mock rounds. The round only names the mock: the final mock is a full mock (the
  *  real papers), and every other round is a custom mock whose topics the student picks next.
- *  A school's rounds have a date for every paper; a custom mock, done as extra practice, may
- *  not. `year` counts from the course's first school year. */
-type Round = { id: string; label: string; hint: string; year?: number; full?: boolean; dated: boolean };
+ *  `year` counts from the course's first school year. */
+type Round = { id: string; label: string; hint: string; year?: number; full?: boolean };
 const ROUNDS: Round[] = [
-  { id: 'mock-1', label: 'Mock 1', year: 0, hint: 'Partial syllabus', dated: true },
-  { id: 'mock-2', label: 'Mock 2', year: 1, hint: 'School-defined syllabus', dated: true },
-  { id: 'final', label: 'Final Mock', year: 1, hint: 'Final exam preparation', full: true, dated: true },
-  { id: 'custom', label: 'Custom Mock', hint: 'Additional examination practice', dated: false },
+  { id: 'mock-1', label: 'Mock 1', year: 0, hint: 'Partial syllabus' },
+  { id: 'mock-2', label: 'Mock 2', year: 1, hint: 'School-defined syllabus' },
+  { id: 'final', label: 'Final Mock', year: 1, hint: 'Final exam preparation', full: true },
+  { id: 'custom', label: 'Custom Mock', hint: 'Additional examination practice' },
 ];
 
 /** The school year a two-year course starts in. Other courses' rounds carry no year. */
 const FIRST_YEAR: Record<string, number> = { gcse: 10, 'a-level': 12 };
 
-/** The first step of a new mock: which round and which subject. Each paper's date comes next,
- *  beside the paper. */
+/** The first step of a new mock: which round and which subject. */
 export function NewMock({
   subjects,
   isLoading,
@@ -34,7 +32,7 @@ export function NewMock({
   subjects: UserSubject[];
   isLoading: boolean;
   busy: boolean;
-  next: (subjectId: string, title: string, full: boolean, dated: boolean) => void;
+  next: (subjectId: string, title: string, full: boolean) => void;
 }) {
   const [roundId, setRoundId] = useState(ROUNDS[0].id);
   const [subjectId, setSubjectId] = useState('');
@@ -127,11 +125,9 @@ export function NewMock({
           {blocked ||
             (round.full
               ? 'Next: choose the options you study. Topics, marks, timing and dates follow the real exams.'
-              : round.dated
-                ? 'Next: choose the topics, marks, time and date of each paper.'
-                : 'Next: choose the topics, marks and time of each paper, and a date if it has one.')}
+              : 'Next: choose the topics, marks and time of each paper.')}
         </p>
-        <Button disabled={!!blocked} onClick={() => next(course.id, title, !!round.full, round.dated)}>
+        <Button disabled={!!blocked} onClick={() => next(course.id, title, !!round.full)}>
           Continue
           <ArrowRight className="size-4" />
         </Button>

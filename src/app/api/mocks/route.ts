@@ -94,8 +94,6 @@ async function handle(request: Request) {
       // With no way to edit it later, a paper with no syllabus could never be sat.
       if (papers.some((paper) => !sittable(topics, paper, course)))
         throw new MockError('Choose the topics for every paper before saving the mock.');
-      const order = datesProblem(papers);
-      if (order) throw new MockError(order);
       const result = await admin
         .from('timed_mocks')
         .insert({ user_id: user.id, student_subject_id: body.student_subject_id, title, papers })

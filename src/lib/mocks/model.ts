@@ -57,7 +57,8 @@ export type Paper = {
   real?: number;
   /** A full mock's paper: the topic ids chosen for each option block, keyed by block key. */
   choices?: Record<string, string[]>;
-  /** The day the school sits it (YYYY-MM-DD), counted down on the planner. Set at creation only. */
+  /** A full mock's paper: its exam date (YYYY-MM-DD), counted down on the planner. Set at creation
+   *  only. Custom mocks made before their date box was removed may still have one. */
   date?: string;
 };
 /** `full`: every real paper of the course, built by the server and fixed once created. */
@@ -117,8 +118,8 @@ export function scheduleDate(raw: unknown): string | null | undefined {
 /**
  * Why a mock's paper dates cannot be saved, or '' when they can. Papers are sat in order, so
  * no paper may be dated before an earlier one; two may share a day, and an undated paper is
- * skipped. `required` (every paper needs a date) and `today` (no past dates) are the setup
- * screens' rules: the server checks only the order, since only the client knows the round.
+ * skipped. `required` (every paper needs a date) and `today` (no past dates) are the full
+ * mock setup's rules: the server checks only the order.
  */
 export function datesProblem(papers: { name: string; date?: string | null }[], required = false, today?: string) {
   let last: { name: string; date: string } | undefined;
@@ -287,10 +288,8 @@ export function parsePapers(raw: unknown, topics: Topic[], course?: UserSubject)
   const ids = new Set<string>();
   const papers: Paper[] = [];
   for (const p of raw) {
-    const date = scheduleDate(p?.date);
     if (
       !p ||
-      date === undefined ||
       !uuid(p.id) ||
       ids.has(p.id) ||
       typeof p.name !== 'string' ||
@@ -311,7 +310,6 @@ export function parsePapers(raw: unknown, topics: Topic[], course?: UserSubject)
       minutes: p.minutes,
       totalMarks: p.totalMarks,
       selected: union([], p.selected),
-      ...(date ? { date } : {}),
     });
   }
   return papers;
