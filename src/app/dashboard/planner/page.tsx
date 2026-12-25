@@ -6,6 +6,7 @@ import { CalendarDays, CheckCircle2, Circle, Radar, Sparkles, Trash2, Wand2 } fr
 import { useAuth } from '@/hooks/useAuth';
 import { createClient } from '@/lib/supabase-client';
 import { buttonStyles } from '@/components/ui/button';
+import { fieldStyles } from '@/components/ui/field';
 import { PageHeader, EmptyState } from '@/components/ui/feedback';
 import { Chip, Meter, MonoLabel, Panel, PageLinks, PanelHeading, StatusBar, Workspace, WorkspaceBody } from '@/components/ui/telemetry';
 import { getPaperCount, getSavedSpecName, getSubjectLabel } from '@/lib/ai/subjectConfig';
@@ -14,7 +15,7 @@ import { mapStudentSubjectRow, STUDENT_SUBJECT_SELECT, type StudentSubjectRow } 
 import { buildRevisionPlan, daysUntilExam, type PlannerSubject } from '@/lib/revisionPlanner';
 import { readDueSubtopics } from '@/lib/mastery/read';
 import type { Summary } from '@/lib/mocks/model';
-import { timetabledPapers } from '@/lib/mocks/examDates';
+import { coursePapers, EXAM_DATES, EXAM_SERIES, timetabledPapers } from '@/lib/mocks/examDates';
 import { useToast } from '@/components/ToastProvider';
 import { PlanCalendar, type CalendarEvent } from './PlanCalendar';
 
@@ -36,6 +37,8 @@ type PlanRow = {
 type SubjectInfo = {
   id: string;
   label: string;
+  /** The course's name in the exam-date table, '' when it is not known. */
+  specName: string;
   /** The next paper still to sit; the plan schedules toward it. */
   examDate: string | null;
   papers: SubjectPaper[];
@@ -51,6 +54,9 @@ type SubjectInfo = {
 /** Weak topics per subject to carry into one plan. */
 const MAX_WEAK_TOPICS = 6;
 
+/** The countdown picker's value for a course from the full timetable is this and its name. */
+const COURSE = 'course:';
+
 const PLAN_TERM_NAME = 'AIDemic Revision Plan';
 
 export default function PlannerPage() {
@@ -61,6 +67,8 @@ export default function PlannerPage() {
   const [subjects, setSubjects] = useState<SubjectInfo[]>([]);
   const [items, setItems] = useState<PlanRow[]>([]);
   const [mocks, setMocks] = useState<Summary[]>([]);
+  /** Whose days left the side cards show: '' for all the student's own, a subject id, or COURSE + name. */
+  const [countdownFor, setCountdownFor] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [isGenerating, setIsGenerating] = useState(false);
 
@@ -103,7 +111,7 @@ export default function PlannerPage() {
       const tags = (a.weakness_tags?.length ? a.weakness_tags : a.weakness_analysis) ?? [];
       const set = weakBySubject.get(a.subject) ?? new Set<string>();
       for (const t of tags) {
-        const clean = t.replace(/^Main pattern to fix:\s*/i, '').trim().slice(0, 60);
+        const clean = t.replace(/^Main pattern to fix:\s*/i, '').trim();
         if (clean) set.add(clean);
       }
       weakBySubject.set(a.subject, set);
@@ -129,8 +137,9 @@ export default function PlannerPage() {
       const spine = (spineBySubject.get(mapped.subject) ?? []).slice(0, MAX_WEAK_TOPICS);
       // A subject sat in the exam-date table's series counts down to its real papers. A paper
       // the timetable gives no date (a language's Speaking, set by the school) keeps the student's.
+      const specName = getSavedSpecName(mapped);
       const own = papersBySubject.get(row.id) ?? [];
-      const timetabled = timetabledPapers(getSavedSpecName(mapped), row.exam_series);
+      const timetabled = timetabledPapers(specName, row.exam_series);
       const papers = timetabled
         ? [...timetabled, ...own.filter((p) => !timetabled.some((t) => t.paperNumber === p.paperNumber))].sort(
             (a, b) => a.paperNumber - b.paperNumber
@@ -144,6 +153,7 @@ export default function PlannerPage() {
       const base = {
         id: row.id,
         label: getSubjectLabel(mapped.subject),
+        specName,
         examDate: nextPaperDate(papers),
         papers,
         paperCount: paperNumbers(getPaperCount(mapped), papers).length,
@@ -197,6 +207,7 @@ export default function PlannerPage() {
         .flatMap((s) =>
           s.papers.map((paper) => ({
             key: `${s.id}:${paper.paperNumber}`,
+            subjectId: s.id,
             label: s.paperCount > 1 ? `${s.label} · Paper ${paper.paperNumber}` : s.label,
             examDate: paper.examDate,
             session: paper.session,
@@ -221,12 +232,33 @@ export default function PlannerPage() {
             const days = daysUntilExam(s.date);
             if (days === null || days < 0) return [];
             const label = `${m.title} · ${s.paper}`;
-            return [{ key: `mock:${m.id}:${i}`, mockId: m.id, label, examDate: s.date, session: null, days }];
+            return [{ key: `mock:${m.id}:${i}`, mockId: m.id, subjectId: m.student_subject_id, label, examDate: s.date, session: null, days }];
           })
         ),
       ].sort((a, b) => a.days - b.days),
     [upcomingExams, mocks]
   );
+
+  // The rest of the timetable: every course the student has no dates of their own for.
+  const otherExams = useMemo(() => {
+    const dated = new Set(subjects.filter((s) => s.papers.some((p) => p.examDate)).map((s) => s.specName));
+    return Object.keys(EXAM_DATES)
+      .filter((course) => !dated.has(course))
+      .sort()
+      .flatMap((course) =>
+        coursePapers(course).flatMap((paper) => {
+          const days = daysUntilExam(paper.examDate);
+          if (days === null || days < 0) return [];
+          const label = `${course} · Paper ${paper.paperNumber}`;
+          return [{ key: `${course}:${paper.paperNumber}`, course, label, examDate: paper.examDate, session: paper.session, days }];
+        })
+      )
+      .sort((a, b) => a.days - b.days);
+  }, [subjects]);
+
+  const shownCountdowns = countdownFor.startsWith(COURSE)
+    ? otherExams.filter((exam) => COURSE + exam.course === countdownFor)
+    : countdowns.filter((exam) => !countdownFor || exam.subjectId === countdownFor);
 
   const handleGenerate = async () => {
     if (!userId) return;
@@ -339,14 +371,15 @@ export default function PlannerPage() {
 
   const calendarEvents = useMemo<CalendarEvent[]>(
     () =>
-      countdowns.map((exam) => ({
+      [...countdowns, ...otherExams].map((exam) => ({
         key: exam.key,
         date: exam.examDate,
         label: exam.label,
         detail: exam.session ? SESSION_LABELS[exam.session] : null,
         mockHref: 'mockId' in exam ? `/dashboard/mocks?mock=${exam.mockId}` : null,
+        other: 'course' in exam,
       })),
-    [countdowns]
+    [countdowns, otherExams]
   );
 
   const doneCount = items.filter((i) => i.status === 'done').length;
@@ -426,7 +459,38 @@ export default function PlannerPage() {
           <Meter fraction={items.length ? doneCount / items.length : 0} className="mt-3" label="Sessions done" />
         </Panel>
       ) : null}
-      {countdowns.map((exam) => (
+      <Panel>
+        <label htmlFor="countdown-subject">
+          <MonoLabel>Show days left for</MonoLabel>
+        </label>
+        <select
+          id="countdown-subject"
+          value={countdownFor}
+          onChange={(e) => setCountdownFor(e.target.value)}
+          className={fieldStyles('mt-2')}
+        >
+          <option value="">All my subjects</option>
+          {subjects.length > 0 && (
+            <optgroup label="My subjects">
+              {subjects.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.specName || s.label}
+                </option>
+              ))}
+            </optgroup>
+          )}
+          {otherExams.length > 0 && (
+            <optgroup label={`Exam timetable, ${EXAM_SERIES}`}>
+              {[...new Set(otherExams.map((exam) => exam.course))].sort().map((course) => (
+                <option key={course} value={COURSE + course}>
+                  {course}
+                </option>
+              ))}
+            </optgroup>
+          )}
+        </select>
+      </Panel>
+      {shownCountdowns.map((exam) => (
         <Panel key={exam.key}>
           {'mockId' in exam ? (
             <>
@@ -443,7 +507,7 @@ export default function PlannerPage() {
           ) : (
             <>
               <p className="min-w-0 truncate text-sm font-semibold text-content">{exam.label}</p>
-              {exam.predictedGrade || exam.targetGrade ? (
+              {'predictedGrade' in exam && (exam.predictedGrade || exam.targetGrade) ? (
                 <div className="mt-1.5 flex flex-wrap gap-1.5">
                   {exam.predictedGrade && <Chip>Predicted {exam.predictedGrade}</Chip>}
                   {exam.targetGrade && <Chip tone="success">Target {exam.targetGrade}</Chip>}
@@ -462,7 +526,7 @@ export default function PlannerPage() {
           </p>
         </Panel>
       ))}
-      {upcomingExams.length === 0 && (
+      {!shownCountdowns.some((exam) => !('mockId' in exam)) && (
         <Panel>
           <p className="text-sm font-semibold text-content">No exam dates yet</p>
           <p className="mt-1 text-[13px] text-content-subtle">
@@ -514,23 +578,19 @@ export default function PlannerPage() {
               }
             />
           </div>
-        ) : upcomingExams.length === 0 ? (
-          <div className="p-5">
-            <EmptyState
-              icon={CalendarDays}
-              title="Set your exam dates"
-              description="Add an exam date to your subjects so the planner can build a timetable that counts down to each paper."
-              action={
-                <Link href="/dashboard/subjects" className={buttonStyles({ variant: 'primary' })}>
-                  Set exam dates
-                </Link>
-              }
-            />
-          </div>
         ) : items.length === 0 ? (
           <>
             <p className="border-b border-subtle px-5 py-3 text-[13px] text-content-muted">
-              No plan yet. Generate a timetable to add revision sessions to the calendar, weighted toward your weak topics.
+              {upcomingExams.length === 0 ? (
+                <>
+                  <Link href="/dashboard/subjects" className="font-semibold text-accent hover:underline">
+                    Set your exam dates
+                  </Link>{' '}
+                  to generate a plan that counts down to each paper.
+                </>
+              ) : (
+                'No plan yet. Generate a timetable to add revision sessions to the calendar, weighted toward your weak topics.'
+              )}
             </p>
             {calendar}
             <div className="flex justify-end border-t border-subtle p-4">{generateButton}</div>

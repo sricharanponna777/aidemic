@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { UserSubject } from '@/lib/ai/subjectConfig';
 import { getMajorTopicsForSubject } from '@/lib/ai/majorTopics';
-import { EXAM_DATES, EXAM_SERIES, officialDates, SERIES_OPTIONS, timetabledPapers } from './examDates';
+import { coursePapers, EXAM_DATES, EXAM_SERIES, officialDates, SERIES_OPTIONS, timetabledPapers } from './examDates';
 import { resolveFullMock } from './full';
 import { scheduleDate } from './model';
 import { REAL_PAPERS } from './realPapers';
@@ -35,6 +35,12 @@ describe('real exam dates', () => {
     // What the Subjects page offers is what student_subjects.exam_series accepts.
     expect(SERIES_OPTIONS).toEqual(['June 2027', 'June 2028']);
     for (const series of SERIES_OPTIONS) expect(series).toMatch(/^June 20[0-9]{2}$/);
+  });
+
+  it('lists a course\'s papers under their real paper numbers', () => {
+    // A language's Speaking paper has no date, so its number is skipped.
+    expect(coursePapers('AQA GCSE French').map((p) => p.paperNumber)).toEqual([1, 3, 4]);
+    expect(coursePapers('Not a course')).toEqual([]);
   });
 
   it('is used only while the series is still to come', () => {

@@ -7,14 +7,23 @@ import { buttonStyles } from '@/components/ui/button';
 import { Chip } from '@/components/ui/telemetry';
 import { addMonths, monthGrid } from '@/lib/monthGrid';
 
-/** A dated exam paper, or a mock's when it has a link. */
+/** A dated exam paper, or a mock's when it has a link. `other` marks one from the full timetable that the student
+ *  has no date of their own for. List the student's own first: a cell names only the first few. */
 export type CalendarEvent = {
   key: string;
   date: string;
   label: string;
   detail: string | null;
   mockHref: string | null;
+  other?: boolean;
 };
+
+const eventKind = (e: CalendarEvent) =>
+  e.mockHref
+    ? { chip: 'Mock', tone: 'warning' as const, cell: 'bg-warning-muted text-warning' }
+    : e.other
+      ? { chip: 'Timetable', tone: 'neutral' as const, cell: 'bg-surface-sunken text-content-muted' }
+      : { chip: 'Exam', tone: 'danger' as const, cell: 'bg-danger-muted text-danger' };
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 /** Exams named in a day's cell before the rest become "+N more". */
@@ -57,6 +66,20 @@ export function PlanCalendar<S extends { id: string; planned_date: string }>({
 
   const dayEvents = eventsByDate.get(selected) ?? [];
   const daySessions = sessionsByDate.get(selected) ?? [];
+
+  const renderEvent = (e: CalendarEvent) => (
+    <li key={e.key} className="flex flex-wrap items-center gap-2 px-4 py-3">
+      <Chip tone={eventKind(e).tone}>{eventKind(e).chip}</Chip>
+      {e.mockHref ? (
+        <Link href={e.mockHref} className="text-body font-semibold text-content hover:text-accent">
+          {e.label}
+        </Link>
+      ) : (
+        <span className="text-body font-semibold text-content">{e.label}</span>
+      )}
+      {e.detail && <span className="font-mono text-xs text-content-subtle">{e.detail}</span>}
+    </li>
+  );
 
   return (
     <section className="flex-1 space-y-4 p-5" aria-label="Revision calendar">
@@ -109,9 +132,11 @@ export function PlanCalendar<S extends { id: string; planned_date: string }>({
             if (!date) return <span key={`pad-${i}`} />;
             const exams = eventsByDate.get(date) ?? [];
             const count = sessionsByDate.get(date)?.length ?? 0;
+            const others = exams.filter((e) => e.other).length;
             const summary = [
               dayFormat.format(localDate(date)),
-              ...exams.map((e) => (e.mockHref ? `mock: ${e.label}` : `exam: ${e.label}`)),
+              ...exams.filter((e) => !e.other).map((e) => (e.mockHref ? `mock: ${e.label}` : `exam: ${e.label}`)),
+              ...(others ? [`${plural(others, 'other exam')} in the timetable`] : []),
               ...(count ? [plural(count, 'revision session')] : []),
             ].join(', ');
             return (
@@ -136,8 +161,9 @@ export function PlanCalendar<S extends { id: string; planned_date: string }>({
 
                 {/* A phone's cells are too narrow for names, so they get a dot for each kind. */}
                 <span className="flex gap-1 px-1 sm:hidden">
-                  {exams.some((e) => !e.mockHref) && <span className="h-1.5 w-1.5 rounded-full bg-danger" />}
+                  {exams.some((e) => !e.mockHref && !e.other) && <span className="h-1.5 w-1.5 rounded-full bg-danger" />}
                   {exams.some((e) => e.mockHref) && <span className="h-1.5 w-1.5 rounded-full bg-warning" />}
+                  {others > 0 && <span className="h-1.5 w-1.5 rounded-full bg-content-subtle" />}
                   {count > 0 && <span className="h-1.5 w-1.5 rounded-full bg-info" />}
                 </span>
 
@@ -145,9 +171,7 @@ export function PlanCalendar<S extends { id: string; planned_date: string }>({
                   <span
                     key={e.key}
                     title={e.label}
-                    className={`w-full truncate rounded px-1 py-0.5 text-[11px] font-medium max-sm:hidden ${
-                      e.mockHref ? 'bg-warning-muted text-warning' : 'bg-danger-muted text-danger'
-                    }`}
+                    className={`w-full truncate rounded px-1 py-0.5 text-[11px] font-medium max-sm:hidden ${eventKind(e).cell}`}
                   >
                     {e.label}
                   </span>
@@ -168,8 +192,9 @@ export function PlanCalendar<S extends { id: string; planned_date: string }>({
 
       <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-content-muted">
         {[
-          ['bg-danger', 'Exam'],
+          ['bg-danger', 'Your exams'],
           ['bg-warning', 'Mock'],
+          ['bg-content-subtle', 'Rest of the timetable'],
           ['bg-info', 'Revision sessions'],
         ].map(([dot, label]) => (
           <span key={label} className="flex items-center gap-1.5">
@@ -187,20 +212,9 @@ export function PlanCalendar<S extends { id: string; planned_date: string }>({
           <p className="px-4 py-3 text-[13px] text-content-subtle">Nothing on this day.</p>
         ) : (
           <ul className="divide-y divide-subtle">
-            {dayEvents.map((e) => (
-              <li key={e.key} className="flex flex-wrap items-center gap-2 px-4 py-3">
-                <Chip tone={e.mockHref ? 'warning' : 'danger'}>{e.mockHref ? 'Mock' : 'Exam'}</Chip>
-                {e.mockHref ? (
-                  <Link href={e.mockHref} className="text-body font-semibold text-content hover:text-accent">
-                    {e.label}
-                  </Link>
-                ) : (
-                  <span className="text-body font-semibold text-content">{e.label}</span>
-                )}
-                {e.detail && <span className="font-mono text-xs text-content-subtle">{e.detail}</span>}
-              </li>
-            ))}
+            {dayEvents.filter((e) => !e.other).map(renderEvent)}
             {daySessions.map(children)}
+            {dayEvents.filter((e) => e.other).map(renderEvent)}
           </ul>
         )}
       </div>

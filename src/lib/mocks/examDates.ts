@@ -136,9 +136,14 @@ export const EXAM_DATES: Record<string, [code: string, date: string, session: 'a
 /** A subject's papers by paper number, with their real dates and sessions, when the student
  *  sits it in this table's series; null otherwise, so the student's own dates apply. */
 export function timetabledPapers(specName: string, sitting: string | null | undefined): SubjectPaper[] | null {
-  const papers = EXAM_DATES[specName];
-  if (!papers || sitting !== EXAM_SERIES) return null;
-  return papers.map(([, date, session, paper], i) => ({
+  if (!EXAM_DATES[specName] || sitting !== EXAM_SERIES) return null;
+  return coursePapers(specName);
+}
+
+/** Every paper of a course in this table's series, whoever sits it: the planner's calendar
+ *  shows the whole timetable. */
+export function coursePapers(specName: string): (SubjectPaper & { examDate: string })[] {
+  return (EXAM_DATES[specName] ?? []).map(([, date, session, paper], i) => ({
     paperNumber: paper ?? i + 1,
     examDate: date,
     session: session === 'am' ? 'morning' : 'afternoon',
