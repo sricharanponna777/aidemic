@@ -124,6 +124,9 @@ describe('mock question generation', () => {
     expect(verified).toBe(25);
     expect(run.questions.map((q) => [q.curriculumId, q.marks])).toEqual(plan.map((s) => [s.id, s.marks]));
     expect(run.questions.reduce((sum, q) => sum + q.marks, 0)).toBe(100);
+    // Each question's metadata names its slot's topic, and that the coverage check passed it.
+    expect(run.questions.map((q) => q.metadata?.topic)).toEqual(plan.map((s) => s.topic));
+    expect(run.questions.every((q) => q.metadata?.validationStatus === 'checked')).toBe(true);
     expect(run.answers).toHaveLength(25);
     expect(run.deadline).toBe(0);
     expect(JSON.stringify(warn.mock.calls)).not.toContain('private-key-text');

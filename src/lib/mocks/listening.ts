@@ -1,6 +1,7 @@
 import { buildAIHeaders, getAIConfig, getTTSConfig } from '@/lib/ai/config';
 import { buildCourseSection, promptSection } from '@/lib/ai/courseContext';
 import { extractChatMessageText, extractJsonWithCoercer } from '@/lib/ai/json';
+import { courseFacts, describeQuestion, METADATA_FIELDS, METADATA_RULES } from '@/lib/ai/describeQuestion';
 import { cleanText } from '@/lib/ai/text';
 import { getSavedSpecLabel, type UserSubject } from '@/lib/ai/subjectConfig';
 import { mapWithConcurrency, pcmToWav, silence, synthesizeSpeech, type TTSConfig } from '@/lib/ai/tts';
@@ -28,7 +29,7 @@ const TTS_CONCURRENCY = 8;
 const SECTION_WORDS = 3;
 
 type Turn = { speaker: 'A' | 'B'; text: string };
-type Item = { turns: Turn[]; question: string; markScheme: string[]; modelAnswer: string; commandWord: string; skills: string[] };
+type Item = { turns: Turn[]; question: string; markScheme: string[]; modelAnswer: string; commandWord: string; skills: string[]; said: Record<string, unknown> };
 type Sentence = { text: string; gap: string };
 type Question = Run['questions'][number];
 
@@ -83,6 +84,7 @@ export function coerceItems(raw: unknown, count: number): Item[] | null {
       modelAnswer: cleanText(item.modelAnswer, 1400),
       commandWord: cleanText(item.commandWord, 80),
       skills: list(item.skillsAssessed, 6, 80),
+      said: Object.fromEntries(METADATA_FIELDS.map((field) => [field, item[field]])),
     };
   });
   return out.every((item): item is Item => item !== null) ? out : null;
@@ -145,7 +147,10 @@ async function writeItems(course: UserSubject, language: string, batch: Slot[], 
   const rules = [
     '- Each item is one question with its own recording. Its text is what the paper prints: a one-line introduction to who is speaking, then the question, with any parts or options (letters printed in the question).',
     '- The question must be answerable only from the recording, worth exactly its marks, and its mark scheme lists the accepted answers and acceptable alternatives, one marking point per mark.',
-    '- Return {"items": [{"turns": [{"speaker": "A", "text": "..."}], "question": string, "markScheme": [string], "modelAnswer": string, "commandWord": string, "skillsAssessed": [string]}]}, one item per numbered line, in order.',
+    '- Return {"items": [{"turns": [{"speaker": "A", "text": "..."}], "question": string, "markScheme": [string], "modelAnswer": string, "commandWord": string, "skillsAssessed": [string], ' +
+      METADATA_FIELDS.map((field) => `"${field}": string`).join(', ') +
+      '}]}, one item per numbered line, in order.',
+    ...METADATA_RULES,
   ];
   for (let pass = 0; pass < 2; pass++) {
     try {
@@ -251,13 +256,23 @@ export async function writeListening(
   course: UserSubject,
   slots: Slot[],
   first: number,
-  note: string
+  note: string,
+  /** The real paper it is a section of, for the questions' metadata. */
+  paper?: string
 ): Promise<Question[]> {
   const listen = slots[0]?.listen ?? {};
   const language = languageOf(course.subject) ?? 'the language';
   const tts = getTTSConfig();
   if (!tts.apiKey) throw new MockError('Listening papers need text to speech, which is not configured.', 503);
   const path = (i: number) => `${userId}/${runId}/${first + i}.wav`;
+  const facts = courseFacts({
+    subject: course.subject,
+    examBoard: course.exam_board,
+    examType: course.exam_type,
+    specification: getSavedSpecLabel(course),
+  });
+  const describe = (slot: Slot, said: Record<string, unknown>, skillsAssessed: string[] = []) =>
+    describeQuestion(facts, { questionType: 'open', marks: slot.marks, listening: true, skillsAssessed }, said, { topic: slot.topic, paper });
   const common = { questionType: 'open' as const, isCalculation: false, options: [], correctOption: '' as const, sourceTitle: '', sourceUrl: '' };
 
   if (listen.dictation) {
@@ -279,6 +294,7 @@ export async function writeListening(
         // The recording repeats each sentence itself, as the real one does.
         plays: 1,
         curriculumId: slot.id,
+        metadata: describe(slot, { skill: 'Dictation' }),
       },
     ];
   }
@@ -299,6 +315,7 @@ export async function writeListening(
     audio: path(i),
     ...(listen.plays ? { plays: listen.plays } : {}),
     curriculumId: slots[i].id,
+    metadata: describe(slots[i], item.said, item.skills),
   }));
 }
 

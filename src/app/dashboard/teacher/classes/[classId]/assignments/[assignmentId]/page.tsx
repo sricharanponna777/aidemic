@@ -9,12 +9,14 @@ import { buttonStyles } from '@/components/ui/button';
 import { MarkdownContent } from '@/components/MarkdownContent';
 import { PlotAnswerInput } from '@/components/plot/PlotAnswerInput';
 import { DiagramAnswerInput } from '@/components/diagram/DiagramAnswerInput';
+import { QuestionMetadataPanel } from '@/components/teacher/QuestionMetadataPanel';
 import { PageLoader } from '@/components/PageLoader';
 import { useToast } from '@/components/ToastProvider';
 import { useAuth } from '@/hooks/useAuth';
 import { createClient } from '@/lib/supabase-client';
 import { scoreTextTone } from '@/lib/scoreTone';
 import { verifyQuestions } from '@/lib/assignments/verifyQuestions';
+import { withEditedMarks, withStatus } from '@/lib/questionMetadata';
 import type { ExamQuestion } from '@/app/api/ai/generate-questions/route';
 
 type AssignmentRow = {
@@ -176,13 +178,14 @@ export default function TeacherAssignmentDetailPage() {
     if (!drafts) return;
     setActionError('');
     setIsSaving(true);
-    const { error } = await supabase.from('assignments').update({ questions_payload: drafts }).eq('id', assignmentId);
+    const edited = drafts.map((question, index) => withEditedMarks(question, saved[index]));
+    const { error } = await supabase.from('assignments').update({ questions_payload: edited }).eq('id', assignmentId);
     setIsSaving(false);
     if (error) {
       setActionError(error.message);
       return;
     }
-    setAssignment((prev) => (prev ? { ...prev, questions_payload: drafts } : prev));
+    setAssignment((prev) => (prev ? { ...prev, questions_payload: edited } : prev));
     setDrafts(null);
     showToast('success', 'Changes saved.');
   };
@@ -190,9 +193,11 @@ export default function TeacherAssignmentDetailPage() {
   const handlePublish = async () => {
     setActionError('');
     setIsPublishing(true);
+    // Publishing is the teacher's sign-off on the questions as shown here.
+    const approved = saved.map((question) => withStatus(question, 'approved'));
     const { data, error } = await supabase
       .from('assignments')
-      .update({ status: 'published' })
+      .update({ status: 'published', questions_payload: approved })
       .eq('id', assignmentId)
       .select('status, published_at')
       .single();
@@ -203,7 +208,7 @@ export default function TeacherAssignmentDetailPage() {
       return;
     }
     const row = data as { status: 'draft' | 'published'; published_at: string | null };
-    setAssignment((prev) => (prev ? { ...prev, status: row.status, published_at: row.published_at } : prev));
+    setAssignment((prev) => (prev ? { ...prev, status: row.status, published_at: row.published_at, questions_payload: approved } : prev));
     showToast('success', 'Published. Students can see it now.');
   };
 
@@ -395,7 +400,10 @@ export default function TeacherAssignmentDetailPage() {
         {questions.length === 0 ? (
           <p className="text-sm text-content-subtle">This assignment has no questions.</p>
         ) : (
-          questions.map((question, index) => (
+          questions.map((question, index) => {
+            // Drafts only, and following the marks as they are edited.
+            const metadata = isDraft ? withEditedMarks(question, saved[index]).metadata : undefined;
+            return (
             <div key={index} className="rounded-2xl border border-subtle bg-surface p-5 shadow-sm">
               <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-content-subtle">
                 <span>Q{index + 1}</span>
@@ -540,8 +548,11 @@ export default function TeacherAssignmentDetailPage() {
                   )}
                 </>
               )}
+
+              {metadata && <QuestionMetadataPanel metadata={metadata} />}
             </div>
-          ))
+            );
+          })
         )}
       </section>
     </div>

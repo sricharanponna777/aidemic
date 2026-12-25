@@ -29,8 +29,9 @@ const PREFIX = 'aidemic-ai-cache:';
  * 3: low-effort answers ("idk", keyboard mash) marked as blank.
  * 4: nothing marked while any answer is blank or low-effort.
  * 5: nothing marked while an answer has nothing to do with its question.
+ * 6: generated questions carry metadata (QuestionMetadata).
  */
-const CACHE_VERSION = 5;
+const CACHE_VERSION = 6;
 
 type Entry = { savedAt: number; value: unknown };
 

@@ -14,6 +14,7 @@ import type { RealListen } from './realPapers';
 import { isNearRepeat } from '@/lib/ai/parts';
 import type { StageTimer } from '@/lib/ai/timing';
 import type { PaperQuestion } from '@/types';
+import { withStatus } from '@/lib/questionMetadata';
 
 // A whole paper with its mark schemes in one reply can exceed the provider's output limit.
 const BATCH_SIZE = 5;
@@ -124,6 +125,8 @@ type BatchContext = {
   userId: string;
   course: UserSubject;
   paper: Paper;
+  /** The real paper a full mock's questions are for ("Paper 1"). */
+  realPaper?: string;
   note?: string;
   timer: StageTimer;
 };
@@ -148,7 +151,7 @@ async function writeBatch(ctx: BatchContext, batch: Slot[], previous: string[]):
           allowDiagram: false,
           useOnlineResources: false,
         },
-        { supabase: ctx.supabase, userId: ctx.userId, timer: ctx.timer, mockPlan: batch, previousQuestions: previous, mockNote: ctx.note }
+        { supabase: ctx.supabase, userId: ctx.userId, timer: ctx.timer, mockPlan: batch, previousQuestions: previous, mockNote: ctx.note, mockPaper: ctx.realPaper }
       );
       if (isGenerationFailure(result)) {
         if (result.status === 502) continue;
@@ -169,7 +172,7 @@ async function writeBatch(ctx: BatchContext, batch: Slot[], previous: string[]):
       const seen = new Set(previous.map((q) => q.trim().toLowerCase()));
       if (items.some((q) => seen.has(q.question.trim().toLowerCase()))) continue;
       if (!(await verify(focus, items, previous))) continue;
-      return items;
+      return items.map((q) => withStatus(q, 'checked'));
     } catch (error) {
       if (error instanceof MockError) throw error;
       // A truncated response or provider failure gets the one retry; other batches keep their work.
@@ -212,7 +215,7 @@ export async function generateMock(
   } else {
     const noteOf = (segment: Segment) => [full?.note, segment.note].filter(Boolean).join(' ') || undefined;
     const jobs = segmentSlots(slots).flatMap((segment) => {
-      const ctx: BatchContext = { supabase, userId, course, paper, note: noteOf(segment), timer };
+      const ctx: BatchContext = { supabase, userId, course, paper, realPaper: full?.name, note: noteOf(segment), timer };
       if (segment.listen) return [{ ctx, segment, batch: segment.slots, listen: true }];
       return Array.from({ length: Math.ceil(segment.slots.length / BATCH_SIZE) }, (_, i) => ({
         ctx,
@@ -223,7 +226,7 @@ export async function generateMock(
     });
     const written = await inTurns(jobs, CONCURRENCY, (job) =>
       job.listen
-        ? writeListening(userId, runId, course, job.batch, job.segment.first, job.ctx.note ?? '')
+        ? writeListening(userId, runId, course, job.batch, job.segment.first, job.ctx.note ?? '', full?.name)
         : writeBatch(job.ctx, job.batch, [])
     );
     // Batches written at once cannot see each other. One that repeats an earlier batch is

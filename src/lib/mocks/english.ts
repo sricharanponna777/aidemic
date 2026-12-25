@@ -21,7 +21,7 @@ import type { SetText } from '@/lib/setTexts/types';
 import type { PaperQuestion } from '@/types';
 import { resolveFullMock, type FullPaperView } from './full';
 import { fixedMarkScheme, type Paper, type Topic } from './model';
-import { fullMockStatus, type RealGiven, type RealPaper, type RealTask } from './realPapers';
+import { fullMockStatus, realPaperName, type RealGiven, type RealPaper, type RealTask } from './realPapers';
 import { MockError, type Run } from './server';
 
 /**
@@ -260,6 +260,7 @@ async function writeSection(
     focus:
       task.ask + (task.choice ? ` [One question offering ${task.choice} alternatives; the student answers one.]` : ''),
     marks: section.marks[i],
+    topic: section.texts.join(', '),
   }));
   for (let pass = 0; pass < 2; pass++) {
     try {
@@ -277,7 +278,7 @@ async function writeSection(
           allowDiagram: false,
           useOnlineResources: false,
         },
-        { supabase, userId, timer, mockPlan: plan, mockNote: real.note, mockSection: instruction }
+        { supabase, userId, timer, mockPlan: plan, mockNote: real.note, mockSection: instruction, mockPaper: realPaperName(real, course) }
       );
       if (isGenerationFailure(result)) {
         if (result.status === 502) continue;

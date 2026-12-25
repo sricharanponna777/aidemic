@@ -45,7 +45,8 @@ import {
 } from '@/lib/ai/validation';
 import { markPlotAnswer } from '@/lib/plotMarking';
 import { markDiagramAnswer } from '@/lib/diagramMarking';
-import type { DiagramSpec, DiagramTemplateSelection, PaperQuestion, PaperTranscriptEntry, PlotSpec } from '@/types';
+import type { DiagramSpec, DiagramTemplateSelection, PaperQuestion, PaperTranscriptEntry, PlotSpec, QuestionMetadata } from '@/types';
+import { coerceQuestionMetadata } from '@/lib/questionMetadata';
 import { isLanguageSubject } from '@/lib/curriculum/languages';
 
 type MarkingQuestion = {
@@ -67,6 +68,8 @@ type MarkingQuestion = {
   diagramTemplate: DiagramTemplateSelection | null;
   /** A listening question's recording, word for word: what the student heard. Server-authored. */
   transcript?: string;
+  /** Kept only so a printed paper's saved attempt carries it; the marker is not shown it. */
+  metadata?: QuestionMetadata;
 };
 
 type MarkedAnswer = {
@@ -296,6 +299,7 @@ const normalizeQuestion = (value: unknown, subject: string): MarkingQuestion | n
   const diagramTemplateSelection = questionType === 'diagram' ? normalizeDiagramTemplateSelection(question.diagramTemplate) : null;
   const diagramSpec = questionType === 'diagram' ? resolveDiagramSpec(question.diagramSpec, diagramTemplateSelection) : null;
 
+  const metadata = coerceQuestionMetadata(question.metadata);
   const normalized: MarkingQuestion = {
     questionType:
       questionType === 'plot' && !plotSpec
@@ -326,6 +330,7 @@ const normalizeQuestion = (value: unknown, subject: string): MarkingQuestion | n
     ...(typeof question.transcript === 'string' && question.transcript.trim()
       ? { transcript: txt(safe(question.transcript), 6000) }
       : {}),
+    ...(metadata ? { metadata } : {}),
   };
 
   // The same rules publishing (verifyQuestions) and printing (coercePaperQuestions) apply:

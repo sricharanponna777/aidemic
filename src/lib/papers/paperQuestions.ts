@@ -1,4 +1,5 @@
 import { txt } from '@/lib/ai/text';
+import { coerceQuestionMetadata, withStatus } from '@/lib/questionMetadata';
 import type { PaperQuestion } from '@/types';
 
 /** A paper this long stops being one sitting and starts being a token bill. */
@@ -54,7 +55,9 @@ export function coercePaperQuestions(raw: unknown): PaperQuestion[] {
     // An MCQ with no options to print, or no key to mark against, is unusable.
     if (questionType === 'mcq' && (options.length < 2 || !correctOption)) continue;
 
-    questions.push({
+    const metadata = coerceQuestionMetadata(record.metadata);
+    // It comes from the browser, which cannot vouch for a question.
+    questions.push(withStatus({
       questionType,
       question,
       marks: questionType === 'mcq' ? 1 : marks,
@@ -67,7 +70,8 @@ export function coercePaperQuestions(raw: unknown): PaperQuestion[] {
       skillsAssessed: strList(record.skillsAssessed, 120, 8),
       sourceTitle: str(record.sourceTitle, 200),
       sourceUrl: str(record.sourceUrl, 500),
-    });
+      ...(metadata ? { metadata } : {}),
+    }, 'unreviewed'));
 
     if (questions.length >= MAX_PAPER_QUESTIONS) break;
   }

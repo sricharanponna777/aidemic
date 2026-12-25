@@ -50,7 +50,7 @@ import { getTopicRelevanceError } from '@/lib/ai/topicRelevance';
 import { gradeBadgeTone } from '@/lib/gradeTone';
 import { isDiagramCompletionTopic } from '@/lib/ai/text';
 import { findMissingAnswers, missingAnswerMessage } from '@/lib/lowEffort';
-import type { DiagramSpec, DiagramTemplateSelection, PaperSummary, PlotSpec } from '@/types';
+import type { DiagramSpec, DiagramTemplateSelection, PaperSummary, PlotSpec, QuestionMetadata } from '@/types';
 // GAMIFICATION PAUSED: import { announceXp } from '@/lib/gamification/client';
 
 
@@ -89,6 +89,7 @@ type ExamQuestion = {
   plotSpec: PlotSpec | null;
   diagramSpec: DiagramSpec | null;
   diagramTemplate: DiagramTemplateSelection | null;
+  metadata?: QuestionMetadata;
 };
 
 type MarkedAnswer = {

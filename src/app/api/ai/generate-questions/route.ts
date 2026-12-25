@@ -34,7 +34,8 @@ import {
   SUPPORTED_SUBJECTS,
   type SupportedSubject,
 } from '@/lib/ai/validation';
-import type { DiagramSpec, DiagramTemplateSelection, PlotSpec } from '@/types';
+import { courseFacts, describeQuestion, METADATA_FIELDS, METADATA_RULES, METADATA_SCHEMA } from '@/lib/ai/describeQuestion';
+import type { DiagramSpec, DiagramTemplateSelection, PlotSpec, QuestionMetadata } from '@/types';
 import { isLanguageSubject } from '@/lib/curriculum/languages';
 
 type QuestionType = 'open' | 'mcq' | 'plot' | 'diagram';
@@ -78,6 +79,7 @@ export type ExamQuestion = {
   plotSpec: PlotSpec | null;
   diagramSpec: DiagramSpec | null;
   diagramTemplate: DiagramTemplateSelection | null;
+  metadata?: QuestionMetadata;
 };
 
 type SourceReference = {
@@ -167,6 +169,7 @@ const SCHEMA = {
           'plotSpec',
           'diagramSpec',
           'diagramTemplate',
+          ...METADATA_FIELDS,
         ],
         properties: {
           questionType: { type: 'string', enum: ['open', 'mcq', 'plot', 'diagram'] },
@@ -194,6 +197,7 @@ const SCHEMA = {
           plotSpec: PLOT_SPEC_JSON_SCHEMA,
           diagramSpec: DIAGRAM_SPEC_JSON_SCHEMA,
           diagramTemplate: DIAGRAM_TEMPLATE_JSON_SCHEMA,
+          ...METADATA_SCHEMA,
         },
       },
     },
@@ -807,6 +811,7 @@ const buildPrompt = (
       '- commandWord: the exact command word the question uses (e.g. Calculate, Explain, Evaluate, State). Never empty.',
       '- isCalculation: true only when a numeric calculation is required.',
       '- skillsAssessed: at least one item naming the assessment objective, e.g. "AO1 Knowledge", "AO2 Application".',
+      ...METADATA_RULES,
       payload.ownFormat
         ? '- Write each question as fully as its real format needs, with its bullet points. markScheme: the level descriptors and indicative content an examiner would use, ≤40 words per item. modelAnswer: the plan of a top-band answer, ≤150 words, never a full essay. skillsAssessed ≤2 items.'
         : '- Keep all text fields concise: question ≤2 sentences (plus any data table it needs), markScheme items ≤15 words each, modelAnswer ≤40 words, skillsAssessed ≤1 item.',
@@ -1245,7 +1250,8 @@ const appendUniqueQuestions = (
   rawQuestions: ExamQuestion[],
   payload: ReturnType<typeof normalizePayload>,
   sourceMaterialItems: string[],
-  figureUrls: string[]
+  figureUrls: string[],
+  describe: (question: ExamQuestion, raw: unknown, index: number) => QuestionMetadata
 ) => {
   let malformedCount = 0;
 
@@ -1266,7 +1272,7 @@ const appendUniqueQuestions = (
     const key = getQuestionFingerprint(question);
     if (seen.has(key)) continue;
     seen.add(key);
-    target.push(question);
+    target.push({ ...question, metadata: describe(question, rawQuestion, target.length) });
   }
 
   return malformedCount;
@@ -1462,7 +1468,9 @@ export async function generateQuestionSet(
     timer: StageTimer;
     onStage?: (stage: GenerationStage) => void;
     /** Server-resolved syllabus entries, one per question. Never taken from the request. */
-    mockPlan?: { focus: string; marks: number }[];
+    mockPlan?: { focus: string; marks: number; topic?: string }[];
+    /** The real paper a mock's questions are written for, for their metadata. */
+    mockPaper?: string;
     previousQuestions?: string[];
     /** A full mock paper's own rule, such as being non-calculator. Server-authored only. */
     mockNote?: string;
@@ -1557,11 +1565,25 @@ export async function generateQuestionSet(
     );
   }
 
+  const course = courseFacts({ ...payload, examBoard: payload.examBoard ?? '', examType: payload.examType ?? '' });
+  const describe = (question: ExamQuestion, raw: unknown, index: number) =>
+    describeQuestion(
+      course,
+      question,
+      raw,
+      ctx.mockPlan
+        ? { topic: ctx.mockPlan[index]?.topic, paper: ctx.mockPaper }
+        : {
+            topic: payload.topic,
+            topics: payload.topicPool,
+            paper: englishLanguagePaper ? (englishLanguagePaper === 'paper1' ? 'Paper 1' : 'Paper 2') : payload.paper,
+          }
+    );
   const uniqueQuestions: ExamQuestion[] = [];
   const seen = new Set<string>();
   const rawQuestions = Array.isArray(aiResult.generated.questions) ? aiResult.generated.questions : [];
   const sourceMaterialItems: string[] = [];
-  let malformedCount = appendUniqueQuestions(uniqueQuestions, seen, rawQuestions, payload, sourceMaterialItems, figureUrls);
+  let malformedCount = appendUniqueQuestions(uniqueQuestions, seen, rawQuestions, payload, sourceMaterialItems, figureUrls, describe);
   let totalRawQuestions = rawQuestions.length;
 
   let backfillFailed = false;
@@ -1575,7 +1597,7 @@ export async function generateQuestionSet(
       );
       const backfillQuestions = Array.isArray(backfillRaw.questions) ? backfillRaw.questions : [];
       totalRawQuestions += backfillQuestions.length;
-      malformedCount += appendUniqueQuestions(uniqueQuestions, seen, backfillQuestions, payload, sourceMaterialItems, figureUrls);
+      malformedCount += appendUniqueQuestions(uniqueQuestions, seen, backfillQuestions, payload, sourceMaterialItems, figureUrls, describe);
     } catch {
       backfillFailed = true;
     }

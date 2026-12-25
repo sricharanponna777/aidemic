@@ -540,6 +540,35 @@ export interface DiagramTemplateSelection {
 // StudentSafePaperQuestion is the only projection that may reach a browser.
 // See src/lib/papers/studentSafePaper.ts.
 
+/**
+ * What a generated question assesses, on every Smart Practice, assignment and mock question.
+ * Its command word, maximum marks and mark scheme are the question's own fields, not copied
+ * here, so a teacher's edit cannot leave two versions. A field that does not apply is ''.
+ * Never sent to a student who has yet to answer: it names the thing being tested.
+ * Filled in by src/lib/ai/describeQuestion.ts; absent on questions written before it.
+ */
+export interface QuestionMetadata {
+  examBoard: string;
+  /** The board's code ("8461"), or the specification's name where the app has no code. */
+  specification: string;
+  subject: string;
+  tier: string;
+  /** "Paper 1", or "Paper 1 or Paper 3" for a topic examined on both. */
+  paper: string;
+  topic: string;
+  /** The specification's own numbering ("4.1.1.5"), as the model recalls it: not checked. */
+  specificationReference: string;
+  assessmentObjective: string;
+  skill: string;
+  /** "Structured calculation", "Extended response"…; how it is answered is the question's own questionType. */
+  questionType: string;
+  difficulty: '' | 'Easy' | 'Medium' | 'Hard';
+  estimatedMinutes: number;
+  requiredPractical: string;
+  /** `checked`: a second model call confirmed a mock question tests its topic. `approved`: a teacher published it. */
+  validationStatus: 'unreviewed' | 'checked' | 'approved';
+}
+
 export interface PaperQuestion {
   questionType: 'open' | 'mcq';
   question: string;
@@ -560,6 +589,7 @@ export interface PaperQuestion {
   audio?: string;
   /** How many times the recording may be played in a sitting; absent for as often as the student likes. */
   plays?: number;
+  metadata?: QuestionMetadata;
 }
 
 export interface StudentSafePaperQuestion {

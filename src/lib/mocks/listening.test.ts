@@ -18,6 +18,7 @@ describe('listening sections', () => {
     const [kept] = coerceItems({ items: [item] }, 1)!;
     expect(kept.turns.map((t) => t.speaker)).toEqual(['A', 'B']);
     expect(kept.markScheme).toHaveLength(2);
+    expect(coerceItems({ items: [{ ...item, difficulty: 'Hard' }] }, 1)?.[0].said).toMatchObject({ difficulty: 'Hard' });
     expect(coerceItems({ items: [item] }, 2)).toBeNull();
     expect(coerceItems({ items: [{ ...item, markScheme: [] }] }, 1)).toBeNull();
     expect(coerceItems({ items: [{ ...item, turns: [{ speaker: 'A', text: 'Bonjour.' }] }] }, 1)).toBeNull();
