@@ -52,8 +52,7 @@ const normalizeInsightLabel = (value: string) =>
     .replace(/^Main pattern to fix:\s*/i, '')
     .replace(/\s+/g, ' ')
     .replace(/\.$/, '')
-    .trim()
-    .slice(0, 70);
+    .trim();
 
 const escapeHtml = (value: string) =>
   value.replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char] as string));

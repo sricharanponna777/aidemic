@@ -275,7 +275,7 @@ export default function ParentOverviewPage() {
             {metrics.topWeaknesses.map((weakness) => (
               <span
                 key={weakness.tag}
-                className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800 dark:border-amber-500/25 dark:bg-amber-500/10 dark:text-amber-300"
+                className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800 dark:border-amber-500/25 dark:bg-amber-500/10 dark:text-amber-300"
               >
                 {weakness.tag} · {weakness.count}× · {trendLabel(weakness.trend)}
               </span>

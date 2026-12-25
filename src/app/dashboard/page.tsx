@@ -543,7 +543,8 @@ export default function Dashboard() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          name: `Fix: ${weakness.tag}`.slice(0, 120),
+          // Deck names stop at 120 characters, so a longer one ends on a whole word.
+          name: `Fix: ${weakness.tag}`.replace(/^(.{0,118}\S)\s.*$/, (all, head) => (all.length > 120 ? `${head}…` : all)),
           subject: subject.subject,
           examBoard: subject.exam_board,
           examType: subject.exam_type,

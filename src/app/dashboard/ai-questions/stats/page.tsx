@@ -237,7 +237,7 @@ export default function SmartPracticeStatsPage() {
           ) : (
             stats.weaknesses.map(([label, count]) => (
               <div key={label} className="flex items-center justify-between gap-3 rounded-lg border border-subtle px-3 py-2">
-                <span className="min-w-0 truncate text-sm text-content">{label}</span>
+                <span className="min-w-0 text-sm text-content">{label}</span>
                 <Chip tone="danger">{count}</Chip>
               </div>
             ))

@@ -37,7 +37,7 @@ export async function POST(request: Request) {
     const read = await readJsonObject(request);
     if (read.error) return read.error;
     const body = read.body as { subtopicId?: unknown; subjectId?: unknown; weakness?: unknown };
-    const weakness = typeof body.weakness === 'string' ? body.weakness.trim().slice(0, 120) : '';
+    const weakness = typeof body.weakness === 'string' ? body.weakness.trim().slice(0, 500) : '';
     if (!uuid(body.subtopicId) && !(uuid(body.subjectId) && weakness))
       return NextResponse.json({ error: 'Send a subtopic, or a subject and a weakness.' }, { status: 400 });
 

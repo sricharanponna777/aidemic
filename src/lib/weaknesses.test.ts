@@ -14,8 +14,9 @@ describe('normalizeInsightLabel', () => {
   it('strips the analysis prefix, trailing period and extra whitespace', () => {
     expect(normalizeInsightLabel('Main pattern to fix:  Unit   conversion.')).toBe('Unit conversion');
   });
-  it('truncates very long labels', () => {
-    expect(normalizeInsightLabel('x'.repeat(200))).toHaveLength(70);
+  it('keeps a long label whole', () => {
+    const missed = 'How bacterial (prokaryotic) genetic material is arranged: a single circular chromosome, plus plasmids';
+    expect(normalizeInsightLabel(missed + '.')).toBe(missed);
   });
 
   // Marking writes these tags verbatim, so the stored set is a mix of prose and

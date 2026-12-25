@@ -49,8 +49,7 @@ const normalizeInsightLabel = (value: string) =>
     .replace(/^Main pattern to fix:\s*/i, '')
     .replace(/\s+/g, ' ')
     .replace(/\.$/, '')
-    .trim()
-    .slice(0, 70);
+    .trim();
 
 export default function ParentSubjectsPage() {
   const supabase = createClient();
@@ -235,7 +234,7 @@ export default function ParentSubjectsPage() {
                     {card.weakAreas.map((w) => (
                       <span
                         key={w.tag}
-                        className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800 dark:border-amber-500/25 dark:bg-amber-500/10 dark:text-amber-300"
+                        className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800 dark:border-amber-500/25 dark:bg-amber-500/10 dark:text-amber-300"
                       >
                         {w.tag} · {w.count}×
                       </span>

@@ -90,13 +90,13 @@ const humanizeIdentifier = (value: string) => {
   return trimmed.join(' ');
 };
 
-/** Tidies a raw tag/analysis string into a stable, displayable label. */
+/** Tidies a raw tag/analysis string into a stable, displayable label. Never shortened: a
+ *  blurt's missed points are whole sentences, and a cut one reads as broken. */
 export const normalizeInsightLabel = (value: string) => {
   const cleaned = humanizeIdentifier(value.replace(/^Main pattern to fix:\s*/i, '').trim())
     .replace(/\s+/g, ' ')
     .replace(/\.$/, '')
-    .trim()
-    .slice(0, 70);
+    .trim();
   return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
 };
 

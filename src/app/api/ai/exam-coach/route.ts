@@ -80,7 +80,7 @@ const normalizePayload = (raw: CoachPayload) => ({
     count: Number.isFinite(b.count) ? Math.max(0, Math.round(b.count as number)) : 0,
   })),
   topWeaknesses: objects<WeaknessInput>(raw.topWeaknesses).slice(0, MAX_WEAKNESSES).map((w) => ({
-    tag: txt(w.tag || 'Weakness', 120),
+    tag: txt(w.tag || 'Weakness', 500),
     count: Number.isFinite(w.count) ? Math.max(0, Math.round(w.count as number)) : 0,
     subjects: (Array.isArray(w.subjects) ? w.subjects : []).slice(0, 5).map((s) => txt(s, 60)).filter(Boolean),
     trend: WEAKNESS_TRENDS.includes(w.trend as string) ? (w.trend as string) : 'persistent',

@@ -676,7 +676,7 @@ export default function DailyReviewPage() {
                       className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-subtle bg-surface px-4 py-3"
                     >
                       <div className="min-w-0">
-                        <p className="truncate text-sm font-semibold text-content">{topic.tag}</p>
+                        <p className="text-sm font-semibold text-content">{topic.tag}</p>
                         {topic.topicName ? (
                           <p className="mt-0.5 truncate font-mono text-xs text-content-subtle">
                             {getSubjectLabel(topic.subject)} · {topic.topicName}

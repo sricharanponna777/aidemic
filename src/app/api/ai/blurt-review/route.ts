@@ -222,15 +222,15 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'AI did not return a valid recall review.' }, { status: 502 });
     }
 
-    const covered = result.covered.slice(0, 10).map((s) => txt(s, 200));
+    const covered = result.covered.slice(0, 10).map((s) => txt(s, 500));
     // A point the student recalled cannot also be one they missed; the model
     // occasionally lists it in both, which shows them a contradiction.
     const coveredKeys = new Set(covered.map((s) => s.trim().toLowerCase()));
     const missed = result.missed
       .slice(0, 10)
-      .map((s) => txt(s, 200))
+      .map((s) => txt(s, 500))
       .filter((s) => !coveredKeys.has(s.trim().toLowerCase()));
-    const misconceptions = result.misconceptions.slice(0, 6).map((s) => txt(s, 240));
+    const misconceptions = result.misconceptions.slice(0, 6).map((s) => txt(s, 500));
     const seenTerms = new Set<string>();
     const keyTerms = result.keyTerms
       .map((k) => ({ term: txt(k.term, 60), status: k.status }))
