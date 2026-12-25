@@ -23,6 +23,7 @@ import { useUserSubjects } from '@/hooks/useUserSubjects';
 // GAMIFICATION PAUSED: import { useBadges, useGamification } from '@/hooks/useGamification';
 // GAMIFICATION PAUSED: import { announceXp, nextBadge } from '@/lib/gamification/client';
 // GAMIFICATION PAUSED: import { xpRate } from '@/lib/gamification/rules';
+import { pastedCharacter } from '@/lib/answerEditor';
 import { highlightTerms } from '@/lib/blurtHighlight';
 import { buttonStyles } from '@/components/ui/button';
 import { MarkdownContent } from '@/components/MarkdownContent';
@@ -100,6 +101,7 @@ export default function BlurtPage() {
   const [result, setResult] = useState<BlurtResult | null>(null);
   // GAMIFICATION PAUSED: const [award, setAward] = useState<XpAward | null>(null);
   const [error, setError] = useState('');
+  const [pasteRefused, setPasteRefused] = useState(false);
   const [startedAt, setStartedAt] = useState<number | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [savedSnapshot, setSavedSnapshot] = useState('');
@@ -201,6 +203,7 @@ export default function BlurtPage() {
     setDump('');
     setStartedAt(null);
     setError('');
+    setPasteRefused(false);
   };
 
   if (!subjectsLoading && subjects.length === 0) {
@@ -557,6 +560,17 @@ export default function BlurtPage() {
                   setNow(Date.now());
                 }
                 setDump(e.target.value);
+                setPasteRefused(false);
+              }}
+              // Recall is typed, not pasted: only a single character (an accent, a symbol) may be.
+              onPaste={(e) => {
+                if (pastedCharacter(e.clipboardData.getData('text/plain'))) return;
+                e.preventDefault();
+                setPasteRefused(true);
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                setPasteRefused(true);
               }}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
@@ -573,6 +587,9 @@ export default function BlurtPage() {
 
         {/* Footer */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-subtle p-4">
+          {writing && pasteRefused ? (
+            <Alert className="w-full">Pasting is turned off for blurting. Type what you remember instead.</Alert>
+          ) : null}
           {error ? <Alert className="w-full">{error}</Alert> : null}
           {phase === 'result' ? (
             <button type="button" onClick={reset} className={buttonStyles({ variant: 'primary' })}>
