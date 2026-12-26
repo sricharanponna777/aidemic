@@ -46,6 +46,8 @@ export type Slot = {
   topic: string;
   focus: string;
   marks: number;
+  /** The marks it gives to each assessment objective, AO1 first (src/lib/ai/objectives.ts). */
+  objectives?: number[];
   /** A full paper's block format (FullBlockView), on every slot of the block. */
   note?: string;
   listen?: RealListen;

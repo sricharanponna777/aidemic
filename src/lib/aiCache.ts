@@ -30,8 +30,9 @@ const PREFIX = 'aidemic-ai-cache:';
  * 4: nothing marked while any answer is blank or low-effort.
  * 5: nothing marked while an answer has nothing to do with its question.
  * 6: generated questions carry metadata (QuestionMetadata).
+ * 7: question sets held to the course's assessment objective weighting.
  */
-const CACHE_VERSION = 6;
+const CACHE_VERSION = 7;
 
 type Entry = { savedAt: number; value: unknown };
 

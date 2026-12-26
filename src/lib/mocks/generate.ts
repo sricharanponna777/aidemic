@@ -2,7 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { generateQuestionSet, isGenerationFailure } from '@/app/api/ai/generate-questions/route';
 import { extractChatMessageText, extractJsonWithCoercer } from '@/lib/ai/json';
 import { buildAIHeaders, getAIConfig } from '@/lib/ai/config';
-import { getSavedSpecLabel, type UserSubject } from '@/lib/ai/subjectConfig';
+import { getSavedSpecLabel, getSavedSpecName, type UserSubject } from '@/lib/ai/subjectConfig';
 import { checkAiRateLimit } from '@/lib/ai/rateLimit';
 import { createStageTimer } from '@/lib/ai/timing';
 import { allocate, type Topic, type Paper, fixedMarkScheme, validMarks } from './model';
@@ -14,6 +14,7 @@ import type { RealListen } from './realPapers';
 import { isNearRepeat } from '@/lib/ai/parts';
 import type { StageTimer } from '@/lib/ai/timing';
 import type { PaperQuestion } from '@/types';
+import { objectiveMix, planObjectives } from '@/lib/ai/objectives';
 import { withStatus } from '@/lib/questionMetadata';
 
 // A whole paper with its mark schemes in one reply can exceed the provider's output limit.
@@ -199,7 +200,11 @@ export async function generateMock(
   if (!validMarks(paper.totalMarks, course)) throw new MockError('Choose a valid mark total.');
   // An English paper with its real tasks is written a section at a time, with its texts.
   const english = englishPaperFor(course, topics, paper, full);
-  const slots = english ? [] : full && !fixed ? planFullPaper(full, topics, paper, shuffle) : allocate(topics, paper, fixed);
+  const planned = english ? [] : full && !fixed ? planFullPaper(full, topics, paper, shuffle) : allocate(topics, paper, fixed);
+  // Each question's share of the assessment objectives, so the whole paper has the real balance.
+  const mix = fixed ? null : objectiveMix({ name: getSavedSpecName(course) ?? '', tier: course.spec_tier ?? '', paper: full?.name });
+  const splits = mix && planObjectives(planned.map((slot) => slot.marks), mix.weights);
+  const slots: Slot[] = splits ? planned.map((slot, i) => ({ ...slot, objectives: splits[i] })) : planned;
   if (!english && !slots.length) throw new MockError('Choose at least one topic or subtopic.');
   if (!english && slots.reduce((sum, slot) => sum + slot.marks, 0) !== paper.totalMarks)
     throw new MockError('Choose the required total for this English Language paper.');

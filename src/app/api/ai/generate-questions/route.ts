@@ -35,6 +35,7 @@ import {
   type SupportedSubject,
 } from '@/lib/ai/validation';
 import { courseFacts, describeQuestion, METADATA_FIELDS, METADATA_RULES, METADATA_SCHEMA } from '@/lib/ai/describeQuestion';
+import { objectiveMix, objectiveRules, planLabel, spreadObjectives, type ObjectiveMix } from '@/lib/ai/objectives';
 import type { DiagramSpec, DiagramTemplateSelection, PlotSpec, QuestionMetadata } from '@/types';
 import { isLanguageSubject } from '@/lib/curriculum/languages';
 
@@ -365,6 +366,9 @@ const normalizePayload = (raw: GenerateQuestionsPayload, assignedMarks = false) 
     plannedMarks: 0,
     /** A section of a real English paper, whose own format (and texts) the mock supplies. */
     ownFormat: false,
+    // The course's assessment objective weighting, and with no fixed marks the objective of each question.
+    objectiveMix: null as ObjectiveMix | null,
+    objectives: [] as string[],
   };
 };
 
@@ -372,8 +376,17 @@ const normalizePayload = (raw: GenerateQuestionsPayload, assignedMarks = false) 
  * The topics of each of several requests written for one set, `sizes` questions each: for a
  * set that mixes its topicPool, each request's own (shareTopics); otherwise none.
  */
+/** "AO2" for each of `count` questions, in the course's balance. */
+const objectiveNames = (count: number, mix: ObjectiveMix) => spreadObjectives(count, mix.weights).map((i) => `AO${i + 1}`);
+
 const splitTopicPool = (payload: ReturnType<typeof normalizePayload>, sizes: number[]) =>
   payload.topicPool.length > 0 ? shareTopics(payload.topicPool, sizes, !payload.paper) : sizes.map(() => []);
+
+/** Each request's share of the set's objectives, when a set is written over requests of `sizes` questions. */
+const splitObjectives = (payload: ReturnType<typeof normalizePayload>, sizes: number[]) => {
+  let at = 0;
+  return sizes.map((size) => payload.objectives.slice(at, (at += size)));
+};
 
 /** What a request with no topic is told when it mixes the course's topics. */
 const mixedTopicsInstruction = (payload: ReturnType<typeof normalizePayload>) => {
@@ -803,6 +816,7 @@ const buildPrompt = (
       '- Never repeat a question or test the same fact twice in different words.',
       difficultyNote ? `- ${difficultyNote}` : '',
     ]),
+    payload.objectiveMix ? promptSection('ASSESSMENT OBJECTIVES', objectiveRules(payload.objectiveMix)) : '',
     promptSection('4. MARKS, MARK SCHEMES AND MODEL ANSWERS', [
       '- marks: a whole number from 1 to 40, realistic for the command word and the demand on this course\'s papers.',
       `- ${resourceInstruction}`,
@@ -867,6 +881,11 @@ const buildPrompt = (
       : '',
     payload.paper ? `${payload.paper}. Only include content that is assessed on this paper of the specification, not content exclusive to another paper.` : '',
     payload.prompt ? `Prompt requirements: ${payload.prompt}` : '',
+    payload.objectives.length > 0
+      ? `Assessment objective of each question, in order: ${payload.objectives.map((name, i) => `${i + 1}. ${name}`).join('  ')}. ` +
+        'Give each the marks its demand carries on a real paper: usually 1-3 for knowledge, and at least 3-6 where a student must analyse, evaluate or solve a problem.' +
+        (payload.prompt ? ' If the prompt requirements ask for a particular kind of question, they come first.' : '')
+      : '',
     figureUrls.length > 0 ? `Figure URLs:\n${figureUrls.map((url, i) => `${i + 1}. ${url}`).join('\n')}` : '',
     // A part of a mixed set already has topics of its own, so it is not told to take a slice.
     payload.part
@@ -1134,9 +1153,10 @@ const aiGenerateSplitting = async (
     const first = Math.ceil(payload.questionCount / 2);
     const sizes = [first, payload.questionCount - first];
     const topics = splitTopicPool(payload, sizes);
+    const objectives = splitObjectives(payload, sizes);
     const halves = await Promise.all(
       sizes.map((questionCount, index) =>
-        aiGenerateSplitting({ ...payload, questionCount, topicPool: topics[index] }, figureUrls, difficultyNote)
+        aiGenerateSplitting({ ...payload, questionCount, topicPool: topics[index], objectives: objectives[index] }, figureUrls, difficultyNote)
       )
     );
     return mergeAIResults(halves);
@@ -1176,6 +1196,7 @@ const aiGenerateInParts = async (
   const plots = payload.allowPlot ? mandatedVisualCount(payload.questionCount) : 0;
   const diagrams = payload.allowDiagram ? mandatedVisualCount(payload.questionCount) : 0;
   const topics = splitTopicPool(payload, sizes);
+  const objectives = splitObjectives(payload, sizes);
   const settled = await Promise.allSettled(
     sizes.map((questionCount, index) =>
       aiGenerateSplitting(
@@ -1183,6 +1204,7 @@ const aiGenerateInParts = async (
           ...payload,
           questionCount,
           topicPool: topics[index],
+          objectives: objectives[index],
           useOnlineResources: payload.useOnlineResources && index === 0,
           allowPlot: index < plots,
           allowDiagram: index >= sizes.length - diagrams,
@@ -1222,6 +1244,7 @@ const aiBackfillQuestions = async (
     questionCount: missingCount,
     useOnlineResources: false,
     topicPool: splitTopicPool(payload, [payload.questionCount, missingCount])[1],
+    objectives: payload.objectiveMix ? objectiveNames(missingCount, payload.objectiveMix) : [],
   };
   const { system, user } = buildPrompt(backfillPayload, figureUrls, false, difficultyNote);
   const avoidList = existingQuestions.map((question, index) => ({
@@ -1468,7 +1491,7 @@ export async function generateQuestionSet(
     timer: StageTimer;
     onStage?: (stage: GenerationStage) => void;
     /** Server-resolved syllabus entries, one per question. Never taken from the request. */
-    mockPlan?: { focus: string; marks: number; topic?: string }[];
+    mockPlan?: { focus: string; marks: number; topic?: string; objectives?: number[] }[];
     /** The real paper a mock's questions are written for, for their metadata. */
     mockPaper?: string;
     previousQuestions?: string[];
@@ -1496,7 +1519,7 @@ export async function generateQuestionSet(
           'A focus that links two topics ("... linked with ...") is one question that draws on both, as a synoptic question on a real paper does.') +
       (ctx.mockSection ? '\n\nTHIS SECTION\'S QUESTIONS:\n' : '\n') +
       (ctx.mockNote ? ctx.mockNote + '\n' : '') +
-      ctx.mockPlan.map(({ focus, marks }, i) => `${i + 1}. ${focus} [${marks} marks]`).join('\n');
+      ctx.mockPlan.map(({ focus, marks, objectives }, i) => `${i + 1}. ${focus} [${marks} marks${objectives ? ': ' + planLabel(objectives) : ''}]`).join('\n');
     if (ctx.previousQuestions?.length) {
       payload.prompt += '\nAvoid repeating any of these earlier questions: ' +
         JSON.stringify(ctx.previousQuestions.map(q => q.slice(0, 240)));
@@ -1522,6 +1545,12 @@ export async function generateQuestionSet(
   if (missingKeyError) {
     return { error: missingKeyError, status: 500 };
   }
+
+  const course = courseFacts({ ...payload, examBoard: payload.examBoard ?? '', examType: payload.examType ?? '' });
+  // A mock's plan carries its objectives; a free-form set gets one per question here.
+  const mix = objectiveMix({ name: course.course, tier: course.tier, paper: ctx.mockPaper ?? payload.paper });
+  if (ctx.mockPlan ? ctx.mockPlan.some((slot) => slot.objectives) : !englishLanguagePaper) payload.objectiveMix = mix;
+  if (mix && !ctx.mockPlan) payload.objectives = objectiveNames(payload.questionCount, mix);
 
   // AI spec validation -- skipped for English Language (fixed paper formats have their own
   // logic), for mocks, for a topic just matched against this qualification's curated
@@ -1565,7 +1594,6 @@ export async function generateQuestionSet(
     );
   }
 
-  const course = courseFacts({ ...payload, examBoard: payload.examBoard ?? '', examType: payload.examType ?? '' });
   const describe = (question: ExamQuestion, raw: unknown, index: number) =>
     describeQuestion(
       course,

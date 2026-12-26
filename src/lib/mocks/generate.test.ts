@@ -104,7 +104,7 @@ describe('mock question generation', () => {
             ],
           });
         }
-        const requests = [...String(messages[1].content).matchAll(/^(\d+)\. .+? \[(\d+) marks\]$/gm)];
+        const requests = [...String(messages[1].content).matchAll(/^(\d+)\. .+? \[(\d+) marks(?:: AO[^\]]+)?\]$/gm)];
         const questions = requests.map((match) => ({
           questionType: 'open',
           question: 'Explain the change at site ' + site++ + '.',
@@ -151,7 +151,7 @@ describe('mock question generation', () => {
         const prompt = String(messages[1].content);
         const avoid = prompt.match(/Avoid repeating any of these earlier questions: (\[.*\])/);
         if (avoid) told.push(JSON.parse(avoid[1]));
-        const requests = [...prompt.matchAll(/^(\d+)\. .+? \[(\d+) marks\]$/gm)];
+        const requests = [...prompt.matchAll(/^(\d+)\. .+? \[(\d+) marks(?:: AO[^\]]+)?\]$/gm)];
         // The first two batches both open with the same question; the rewrite does not.
         const questions = requests.map((match, i) => ({
           questionType: 'open',
@@ -189,7 +189,7 @@ describe('mock question generation', () => {
     ]);
     const run = await generateMock(client, 'student', course, topics, paper);
     expect(prompts).toHaveLength(2);
-    expect(prompts[0]).toContain('1. Urban issues [2 marks]');
+    expect(prompts[0]).toMatch(/^1\. Urban issues \[2 marks: AO\d/m);
     expect(prompts[0]).toContain('2. Fieldwork — Data analysis');
     expect(prompts[0]).not.toContain('Risk assessment');
     expect(run.questions.map((q) => q.curriculumId)).toEqual(['urban', 'data']);
