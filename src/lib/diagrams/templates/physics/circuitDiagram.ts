@@ -72,9 +72,9 @@ function seriesLamp(): { primitives: DiagramPrimitive[]; nodes: DiagramNode[] } 
   ];
 
   const nodes = [
-    makeNode({ id: 'cell', x: 8, y: midY, correctLabel: 'Cell', acceptableLabels: ['battery'] }),
+    makeNode({ id: 'cell', x: 6, y: midY, correctLabel: 'Cell', acceptableLabels: ['battery'] }),
     makeNode({ id: 'lamp', x: 50, y: 13, correctLabel: 'Lamp', acceptableLabels: ['bulb', 'light', 'filament lamp'] }),
-    makeNode({ id: 'switch', x: 92, y: midY, correctLabel: 'Switch', acceptableLabels: ['open switch'] }),
+    makeNode({ id: 'switch', x: 93, y: 64, correctLabel: 'Switch', acceptableLabels: ['open switch'] }),
     makeNode({ id: 'resistor', x: 50, y: 88, correctLabel: 'Resistor', acceptableLabels: ['fixed resistor'] }),
   ];
   return { primitives, nodes };

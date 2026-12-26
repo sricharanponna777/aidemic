@@ -49,11 +49,11 @@ const CELL_LIBRARY: Record<string, CellType> = {
     name: 'Animal cell',
     boundary: [makePrimitive({ kind: 'circle', cx: 50, cy: 50, r: 34, fill: CYTOPLASM_FILL, stroke: 'currentColor', strokeWidth: 0.6 })],
     parts: [
-      { id: 'membrane', label: 'Cell membrane', fill: 'none', shape: { kind: 'circle', cx: 50, cy: 50, r: 34 }, labelX: 84, labelY: 20 },
-      { id: 'nucleus', label: 'Nucleus', fill: NUCLEUS_FILL, shape: { kind: 'circle', cx: 44, cy: 46, r: 12 }, labelX: 20, labelY: 30 },
-      { id: 'cytoplasm', label: 'Cytoplasm', fill: 'none', shape: { kind: 'circle', cx: 62, cy: 60, r: 4 }, labelX: 84, labelY: 74 },
-      { id: 'mitochondria', label: 'Mitochondria', fill: MITOCHONDRIA_FILL, shape: { kind: 'ellipse', cx: 62, cy: 40, rx: 6, ry: 3.5 }, labelX: 84, labelY: 40 },
-      { id: 'ribosomes', label: 'Ribosomes', fill: '#0f172a', shape: { kind: 'circle', cx: 58, cy: 66, r: 1 }, labelX: 20, labelY: 74 },
+      { id: 'membrane', label: 'Cell membrane', fill: 'none', shape: { kind: 'circle', cx: 50, cy: 50, r: 34 }, labelX: 50, labelY: 8 },
+      { id: 'nucleus', label: 'Nucleus', fill: NUCLEUS_FILL, shape: { kind: 'circle', cx: 44, cy: 46, r: 12 }, labelX: 16, labelY: 22 },
+      { id: 'cytoplasm', label: 'Cytoplasm', fill: 'none', shape: { kind: 'circle', cx: 62, cy: 60, r: 4 }, labelX: 80, labelY: 90 },
+      { id: 'mitochondria', label: 'Mitochondria', fill: MITOCHONDRIA_FILL, shape: { kind: 'ellipse', cx: 62, cy: 40, rx: 6, ry: 3.5 }, labelX: 76, labelY: 8 },
+      { id: 'ribosomes', label: 'Ribosomes', fill: '#0f172a', shape: { kind: 'circle', cx: 58, cy: 66, r: 1 }, labelX: 20, labelY: 90 },
     ],
   },
   plant: {
@@ -78,11 +78,11 @@ const CELL_LIBRARY: Record<string, CellType> = {
       makePrimitive({ kind: 'ellipse', cx: 50, cy: 50, rx: 34, ry: 17, fill: CYTOPLASM_FILL, stroke: 'currentColor', strokeWidth: 0.4 }),
     ],
     parts: [
-      { id: 'wall', label: 'Cell wall', fill: 'none', shape: { kind: 'ellipse', cx: 50, cy: 50, rx: 38, ry: 20 }, labelX: 50, labelY: 12 },
-      { id: 'membrane', label: 'Cell membrane', fill: 'none', shape: { kind: 'ellipse', cx: 50, cy: 50, rx: 34, ry: 17 }, labelX: 50, labelY: 88 },
-      { id: 'dna', label: 'Genetic material (chromosomal DNA)', fill: DNA_FILL, shape: { kind: 'circle', cx: 44, cy: 50, r: 8 }, labelX: 20, labelY: 60 },
-      { id: 'plasmid', label: 'Plasmid', fill: '#f472b6', shape: { kind: 'circle', cx: 64, cy: 42, r: 3 }, labelX: 84, labelY: 30 },
-      { id: 'flagellum', label: 'Flagellum', fill: 'none', shape: { kind: 'line', x1: 88, y1: 50, x2: 98, y2: 50 }, labelX: 98, labelY: 60 },
+      { id: 'wall', label: 'Cell wall', fill: 'none', shape: { kind: 'ellipse', cx: 50, cy: 50, rx: 38, ry: 20 }, labelX: 50, labelY: 20 },
+      { id: 'membrane', label: 'Cell membrane', fill: 'none', shape: { kind: 'ellipse', cx: 50, cy: 50, rx: 34, ry: 17 }, labelX: 50, labelY: 82 },
+      { id: 'dna', label: 'Genetic material (chromosomal DNA)', fill: DNA_FILL, shape: { kind: 'circle', cx: 44, cy: 50, r: 8 }, labelX: 15, labelY: 14 },
+      { id: 'plasmid', label: 'Plasmid', fill: '#f472b6', shape: { kind: 'circle', cx: 64, cy: 42, r: 3 }, labelX: 84, labelY: 18 },
+      { id: 'flagellum', label: 'Flagellum', fill: 'none', shape: { kind: 'line', x1: 88, y1: 50, x2: 98, y2: 50 }, labelX: 90, labelY: 64 },
     ],
   },
   sperm: {

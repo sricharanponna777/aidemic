@@ -8,7 +8,11 @@ export type DiagramTemplateCategory =
   | 'apparatus'
   | 'ray-optics'
   | 'circuit'
-  | 'wave';
+  | 'wave'
+  | 'electromagnetism'
+  | 'energy'
+  | 'radioactivity'
+  | 'forces';
 
 export interface DiagramTemplateBuildResult {
   title: string;

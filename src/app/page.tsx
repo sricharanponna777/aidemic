@@ -5,7 +5,8 @@ import { createClient } from "@/lib/supabase-client";
 import { BookOpen, Brain, Layers, Sparkles, Target, Zap } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { VISUALISER_UNLOCK_KEY, isSecretUnlocked, nextSecretClickState, type SecretClickState } from "@/lib/secretClicks";
 
 const features = [
   { label: "Specification-aware notes", icon: BookOpen },
@@ -18,6 +19,15 @@ export default function Home() {
   const router = useRouter();
   const [isChecking, setIsChecking] = useState(true);
   const [nextPath, setNextPath] = useState("/dashboard");
+  const secretClicks = useRef<SecretClickState>({ count: 0, lastClickAt: -Infinity });
+
+  const handleSecretClick = () => {
+    secretClicks.current = nextSecretClickState(secretClicks.current, Date.now());
+    if (isSecretUnlocked(secretClicks.current)) {
+      window.localStorage.setItem(VISUALISER_UNLOCK_KEY, "1");
+      router.push("/visualiser");
+    }
+  };
 
   useEffect(() => {
     const checkAuth = async () => {
@@ -96,7 +106,7 @@ export default function Home() {
             <div className="rounded-xl bg-surface p-4 text-content shadow-xl dark:text-white">
               <div className="flex items-center justify-between gap-4 border-b border-subtle pb-4">
                 <div>
-                  <p className="text-xs font-bold uppercase tracking-[0.18em] text-accent">Learning flow</p>
+                  <p onClick={handleSecretClick} className="text-xs font-bold uppercase tracking-[0.18em] text-accent">Learning flow</p>
                   <p className="mt-1 text-lg font-bold">Today&apos;s revision</p>
                 </div>
                 <Sparkles className="h-5 w-5 text-purple-500" />
