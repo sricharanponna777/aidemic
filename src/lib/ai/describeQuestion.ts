@@ -2,15 +2,16 @@ import type { QuestionMetadata } from '@/types';
 import { cleanText } from '@/lib/ai/text';
 import { getExamBoardLabel, isUkQualification } from '@/lib/ai/qualifications';
 import { getSubjectLabel, specifications, type UserSubject } from '@/lib/ai/subjectConfig';
-import { EXAM_DATES } from '@/lib/mocks/examDates';
 import { choicesOf, fullMockStatus, realPaperName, type RealPaper } from '@/lib/mocks/realPapers';
+import { DOCUMENT_CODES, findSection } from '@/lib/curriculum/specSections';
 import { questionForm, readDifficulty } from '@/lib/questionMetadata';
 
 /**
  * Fills in a generated question's metadata. Whatever the app knows -- course, tier, paper,
  * topic, form, time -- comes from its own tables; the model supplies only what has to be
  * judged from the question (METADATA_FIELDS). Of those, the specification reference is the
- * model's recall of the board's numbering: nothing here holds a list to check it against.
+ * model's recall of the board's numbering, kept only if the board's document has that section
+ * (findSection). Whether it is the section the question tests is still unchecked.
  */
 
 /** The fields the model writes on each question, flat beside its other fields. */
@@ -41,13 +42,12 @@ export const METADATA_RULES = [
   '- requiredPractical: the name of the required (core) practical the question is based on, e.g. "Microscopy"; "" for every other question.',
 ];
 
-/** The specification codes the exam timetable does not begin its component codes with. */
-const CODES: Record<string, string> = { 'OCR A-Level History': 'H505' };
-
 /** The board's code for a specification ("8461", "1BI0", "J247"), or '' where the app has none. */
-export const specificationCode = (name: string) => CODES[name] ?? EXAM_DATES[name]?.[0]?.[0].split(/[ /]/)[0] ?? '';
+export const specificationCode = (name: string) => DOCUMENT_CODES.get(name) ?? '';
 
 export type CourseFacts = Pick<QuestionMetadata, 'examBoard' | 'specification' | 'subject' | 'tier'> & {
+  /** The course's name in specifications.json, which its section list is kept under. */
+  course: string;
   hasObjectives: boolean;
   /** The course's real papers, empty where the app does not know them. */
   papers: { name: string; minutesPerMark: number; topics: Set<string> }[];
@@ -89,6 +89,7 @@ export function courseFacts(course: {
     specification: specificationCode(name) || name,
     subject: getSubjectLabel(course.subject),
     tier,
+    course: name,
     hasObjectives: isUkQualification(course.examType) || course.examType === 'ib-dp',
     papers: status?.available ? status.papers.map((real) => paperFacts(real, saved)) : [],
   };
@@ -102,9 +103,10 @@ const text = (value: unknown, max: number) => {
 
 const objective = (value: unknown) => /\bAO\s?(\d(?:\.\d)?[a-z]?)\b/i.exec(cleanText(value, 200))?.[1];
 
-const reference = (value: unknown) => {
+const reference = (value: unknown, course: string) => {
   const cleaned = text(value, 60).replace(/^(specification|spec|section|reference|ref)\b[.:\s]*/i, '');
-  return /^(?=.*\d)[A-Za-z0-9][A-Za-z0-9.()-]{0,19}$/.test(cleaned) ? cleaned : '';
+  if (!/^(?=.*\d)[A-Za-z0-9][A-Za-z0-9.()-]{0,19}$/.test(cleaned)) return '';
+  return findSection(course, cleaned) ?? cleaned;
 };
 
 /** One question's metadata, from the course, what the caller knows, and the model's own fields. */
@@ -140,7 +142,7 @@ export function describeQuestion(
     tier: course.tier,
     paper: known.paper || papers.map((p) => p.name).join(' or '),
     topic,
-    specificationReference: reference(said.specificationReference),
+    specificationReference: reference(said.specificationReference, course.course),
     assessmentObjective: ao ? 'AO' + ao : '',
     skill: text(said.skill, 80),
     questionType: questionForm(question),

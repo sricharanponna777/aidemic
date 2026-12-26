@@ -44,6 +44,16 @@ describe('question metadata', () => {
     expect(empty).toMatchObject({ specificationReference: '', requiredPractical: '', difficulty: '', assessmentObjective: 'AO1' });
   });
 
+  it('keeps a specification reference only where the course has that section', () => {
+    const refOf = (course: typeof biology, specificationReference: string) =>
+      describeQuestion(course, calculation, { specificationReference }).specificationReference;
+    expect(refOf(biology, '4.1.1.99')).toBe('');
+    // OCR A-Level Chemistry B's document has no usable numbering, so there is nothing to check against.
+    const salters = courseFacts({ subject: 'chemistry', examBoard: 'ocr', examType: 'a-level', specification: 'OCR A-Level Chemistry B (Salters)' });
+    expect(refOf(salters, 'EL(a)')).toBe('');
+    expect(refOf(salters, '2.4')).toBe('2.4');
+  });
+
   it('keeps a mixed set’s topics to the ones it was given', () => {
     const topics = ['Cell biology', 'Ecology'];
     expect(describeQuestion(biology, calculation, said, { topics }).topic).toBe('Cell biology');
